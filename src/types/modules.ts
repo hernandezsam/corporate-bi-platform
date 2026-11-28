@@ -21,6 +21,7 @@ export interface ModuleConfig {
   // HTML (iframe externo con sandbox estricto)
   sandbox?: string[];
   allow?: string[];
+  allow_external_open?: boolean;
 
   // PDF / DOCUMENT
   allow_download?: boolean;

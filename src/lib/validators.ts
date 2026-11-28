@@ -182,13 +182,16 @@ export const moduleConfigSchema = z
           "allow-scripts",
           "allow-forms",
           "allow-popups",
+          "allow-popups-to-escape-sandbox",
           "allow-downloads",
           "allow-modals",
+          "allow-same-origin",
         ])
       )
-      .max(6)
+      .max(8)
       .optional(),
     allow: z.array(z.enum(["fullscreen", "clipboard-write"])).max(4).optional(),
+    allow_external_open: z.boolean().optional(),
     allow_download: z.boolean().optional(),
     open_toolbar: z.boolean().optional(),
     storage_path: z.string().trim().max(260).nullable().optional(),

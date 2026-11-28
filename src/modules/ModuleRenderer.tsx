@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Download } from "lucide-react";
+import { Download, ExternalLink } from "lucide-react";
 import type { Profile } from "@/types/database";
 import type { CorporateModule } from "@/types/modules";
 import { ModuleContainer } from "@/modules/shared/ModuleContainer";
@@ -12,6 +12,7 @@ import { PDFViewer } from "@/modules/documents/PDFViewer";
 import { getRegisteredModuleComponent } from "@/modules/registry";
 import {
   isAllowedDocumentUrl,
+  isAllowedHtmlAppUrl,
   isSafeDocumentStoragePath,
 } from "@/lib/security";
 import { Button } from "@/components/ui/button";
@@ -57,6 +58,12 @@ export function ModuleRenderer({
     ? `/api/modules/${module.id}/document?download=1`
     : module.source_url || "#";
 
+  const canOpenExternalHtml =
+    module.module_type === "HTML" &&
+    module.config?.allow_external_open !== false &&
+    Boolean(module.source_url) &&
+    isAllowedHtmlAppUrl(module.source_url || "", allowedHtmlHosts);
+
   const extraActions = canDownloadPdf ? (
     <Button asChild variant="outline" size="sm" className="h-7 px-2.5 text-xs">
       <a
@@ -67,6 +74,17 @@ export function ModuleRenderer({
       >
         <Download className="h-3.5 w-3.5" />
         <span className="hidden sm:inline">Descargar PDF</span>
+      </a>
+    </Button>
+  ) : canOpenExternalHtml ? (
+    <Button asChild variant="outline" size="sm" className="h-7 px-2.5 text-xs">
+      <a
+        href={module.source_url || "#"}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        <ExternalLink className="h-3.5 w-3.5" />
+        <span className="hidden sm:inline">Abrir en pestaña</span>
       </a>
     </Button>
   ) : undefined;

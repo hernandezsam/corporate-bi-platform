@@ -19,8 +19,10 @@ const ALLOWED_HTML_SANDBOX_TOKENS = new Set([
   "allow-scripts",
   "allow-forms",
   "allow-popups",
+  "allow-popups-to-escape-sandbox",
   "allow-downloads",
   "allow-modals",
+  "allow-same-origin",
 ]);
 
 const ALLOWED_IFRAME_ALLOW_DIRECTIVES = new Set([
@@ -210,15 +212,33 @@ export function isAllowedDocumentUrl(
 }
 
 /**
- * Filtra los tokens de sandbox de iframes HTML externos bajo principio de mínimo privilegio.
- * Nunca permite allow-same-origin ni allow-top-navigation.
+ * Detecta si una URL corresponde a una aplicación de Google AppSheet.
  */
-export function sanitizeSandboxTokens(tokens?: string[]): string {
+export function isAppSheetUrl(rawUrl: string | null | undefined): boolean {
+  const host = extractPublicHttpsHostname(rawUrl);
+  if (!host) return false;
+  return host === "appsheet.com" || host.endsWith(".appsheet.com");
+}
+
+/**
+ * Filtra los tokens de sandbox de iframes HTML externos bajo principio de mínimo privilegio.
+ * - Nunca permite allow-top-navigation.
+ * - Solo emite allow-same-origin cuando el visor confirma que el iframe es estrictamente cross-origin
+ *   (necesario para SPAs externas como AppSheet que usan su propio localStorage/IndexedDB).
+ */
+export function sanitizeSandboxTokens(
+  tokens?: string[],
+  options?: { allowSameOrigin?: boolean }
+): string {
   const requested =
     Array.isArray(tokens) && tokens.length > 0
       ? tokens
       : ["allow-scripts", "allow-forms"];
-  const safe = requested.filter((t) => ALLOWED_HTML_SANDBOX_TOKENS.has(t));
+  const safe = requested.filter((t) => {
+    if (!ALLOWED_HTML_SANDBOX_TOKENS.has(t)) return false;
+    if (t === "allow-same-origin" && !options?.allowSameOrigin) return false;
+    return true;
+  });
   return (safe.length > 0 ? safe : ["allow-scripts"]).join(" ");
 }
 

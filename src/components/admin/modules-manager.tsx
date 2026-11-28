@@ -26,7 +26,7 @@ import {
 } from "@/types/modules";
 import { REGISTERED_APPS_META } from "@/modules/registry-meta";
 import { AVAILABLE_ICONS, getIconByName } from "@/lib/icons";
-import { slugify } from "@/lib/security";
+import { isAppSheetUrl, slugify } from "@/lib/security";
 import { cn, formatDate } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -73,11 +73,28 @@ interface ModulesManagerProps {
 
 const SANDBOX_OPTIONS = [
   { id: "allow-scripts", label: "Ejecutar scripts (allow-scripts)" },
+  {
+    id: "allow-same-origin",
+    label: "Almacenamiento propio cross-origin (AppSheet / SPAs)",
+  },
   { id: "allow-forms", label: "Enviar formularios (allow-forms)" },
   { id: "allow-popups", label: "Abrir ventanas emergentes (allow-popups)" },
+  {
+    id: "allow-popups-to-escape-sandbox",
+    label: "Popups sin restricción (login externo)",
+  },
   { id: "allow-downloads", label: "Permitir descargas (allow-downloads)" },
   { id: "allow-modals", label: "Mostrar diálogos (allow-modals)" },
 ] as const;
+
+const APPSHEET_SANDBOX_PRESET = [
+  "allow-scripts",
+  "allow-same-origin",
+  "allow-forms",
+  "allow-popups",
+  "allow-popups-to-escape-sandbox",
+  "allow-downloads",
+];
 
 const TYPE_BADGE_CLASSES: Record<ModuleType, string> = {
   POWERBI: "border-[#0D1B2A]/20 bg-[#0D1B2A]/5 text-[#0D1B2A]",
@@ -104,6 +121,7 @@ interface CreateFormState {
   powerbi_workspace_id: string;
   powerbi_report_id: string;
   sandbox: string[];
+  allow_external_open: boolean;
   allow_download: boolean;
   open_toolbar: boolean;
   storage_path: string;
@@ -130,6 +148,7 @@ function makeDefaultForm(categories: Category[]): CreateFormState {
     powerbi_workspace_id: "",
     powerbi_report_id: "",
     sandbox: ["allow-scripts", "allow-forms"],
+    allow_external_open: true,
     allow_download: false,
     open_toolbar: true,
     storage_path: "",
@@ -266,6 +285,7 @@ export function ModulesManager({
       config = {
         sandbox: form.sandbox,
         allow: ["fullscreen"],
+        allow_external_open: form.allow_external_open,
       };
     } else if (form.module_type === "PDF") {
       config = {
@@ -848,26 +868,47 @@ export function ModulesManager({
               <div className="space-y-3 rounded-lg border border-indigo-200 bg-indigo-50/40 p-3.5">
                 <div className="space-y-1.5">
                   <Label htmlFor="m-html-url">
-                    URL HTTPS de la aplicación HTML *
+                    URL HTTPS de la aplicación HTML / AppSheet *
                   </Label>
                   <Input
                     id="m-html-url"
                     type="url"
                     required
-                    placeholder="https://apps.findex.cl/mi-dashboard"
+                    placeholder="https://www.appsheet.com/start/... o https://apps.findex.cl/..."
                     value={form.source_url}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      const nextUrl = e.target.value;
                       setForm((prev) => ({
                         ...prev,
-                        source_url: e.target.value,
-                      }))
-                    }
+                        source_url: nextUrl,
+                        sandbox: isAppSheetUrl(nextUrl)
+                          ? APPSHEET_SANDBOX_PRESET
+                          : prev.sandbox,
+                      }));
+                    }}
                   />
                   <p className="text-[11px] text-slate-600">
-                    El iframe se aísla con sandbox estricto y sin compartir
-                    cookies ni tokens de sesión.
+                    Compatible con dashboards HTML externos y aplicaciones{" "}
+                    <strong>Google AppSheet</strong>. El iframe se mantiene
+                    aislado y nunca comparte cookies ni tokens de Findex.
                   </p>
                 </div>
+
+                {isAppSheetUrl(form.source_url) && (
+                  <div className="rounded-md border border-[#159F91]/35 bg-[#EBF7F5] px-3 py-2 text-[11px] text-[#0F7E73] space-y-1">
+                    <p className="font-semibold text-[#0D1B2A]">
+                      Google AppSheet detectado — permisos recomendados aplicados
+                    </p>
+                    <p>
+                      Asegúrese de tener habilitado{" "}
+                      <strong>Allow app embedding</strong> en AppSheet (
+                      <em>Settings → Security → Options</em>). Si la app exige
+                      inicio de sesión Google/Microsoft, el botón{" "}
+                      <strong>Abrir en pestaña</strong> permitirá lanzarla sin
+                      restricciones de cookies de terceros.
+                    </p>
+                  </div>
+                )}
 
                 <HostAuthorizationNotice
                   url={form.source_url}
@@ -899,6 +940,23 @@ export function ModulesManager({
                       </label>
                     ))}
                   </div>
+                </div>
+
+                <div className="flex items-center justify-between rounded-md border border-slate-200 bg-white px-3 py-2">
+                  <div>
+                    <span className="text-xs font-medium text-slate-800">
+                      Mostrar botón &quot;Abrir en pestaña&quot;
+                    </span>
+                    <p className="text-[11px] text-slate-500">
+                      Recomendado para AppSheet y apps externas con inicio de sesión propio.
+                    </p>
+                  </div>
+                  <Switch
+                    checked={form.allow_external_open}
+                    onCheckedChange={(v) =>
+                      setForm((prev) => ({ ...prev, allow_external_open: v }))
+                    }
+                  />
                 </div>
               </div>
             )}

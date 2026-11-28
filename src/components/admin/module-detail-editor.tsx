@@ -26,6 +26,7 @@ import {
 import { REGISTERED_APPS_META } from "@/modules/registry-meta";
 import { ModuleRenderer } from "@/modules/ModuleRenderer";
 import { AVAILABLE_ICONS } from "@/lib/icons";
+import { isAppSheetUrl } from "@/lib/security";
 import { cn, formatDateTime } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -63,11 +64,28 @@ interface ModuleDetailEditorProps {
 
 const SANDBOX_OPTIONS = [
   { id: "allow-scripts", label: "Ejecutar scripts (allow-scripts)" },
+  {
+    id: "allow-same-origin",
+    label: "Almacenamiento propio cross-origin (AppSheet / SPAs)",
+  },
   { id: "allow-forms", label: "Enviar formularios (allow-forms)" },
   { id: "allow-popups", label: "Abrir popups (allow-popups)" },
+  {
+    id: "allow-popups-to-escape-sandbox",
+    label: "Popups sin restricción (login externo)",
+  },
   { id: "allow-downloads", label: "Descargas (allow-downloads)" },
   { id: "allow-modals", label: "Diálogos (allow-modals)" },
 ] as const;
+
+const APPSHEET_SANDBOX_PRESET = [
+  "allow-scripts",
+  "allow-same-origin",
+  "allow-forms",
+  "allow-popups",
+  "allow-popups-to-escape-sandbox",
+  "allow-downloads",
+];
 
 export function ModuleDetailEditor({
   module: initialModule,
@@ -101,6 +119,7 @@ export function ModuleDetailEditor({
     powerbi_workspace_id: initialModule.config?.powerbi_workspace_id || "",
     powerbi_report_id: initialModule.config?.powerbi_report_id || "",
     sandbox: initialModule.config?.sandbox ?? ["allow-scripts", "allow-forms"],
+    allow_external_open: initialModule.config?.allow_external_open !== false,
     allow_download: Boolean(initialModule.config?.allow_download),
     open_toolbar:
       initialModule.config?.open_toolbar !== undefined
@@ -149,7 +168,11 @@ export function ModuleDetailEditor({
     } else if (form.module_type === "APP" || form.module_type === "TOOL") {
       config = { app_key: form.app_key };
     } else if (form.module_type === "HTML") {
-      config = { sandbox: form.sandbox, allow: ["fullscreen"] };
+      config = {
+        sandbox: form.sandbox,
+        allow: ["fullscreen"],
+        allow_external_open: form.allow_external_open,
+      };
     } else if (form.module_type === "PDF") {
       config = {
         allow_download: form.allow_download,
@@ -571,20 +594,33 @@ export function ModuleDetailEditor({
               {form.module_type === "HTML" && (
                 <div className="space-y-3 rounded-lg border border-indigo-200 bg-indigo-50/40 p-3.5">
                   <div className="space-y-1.5">
-                    <Label htmlFor="ed-html">URL HTTPS autorizada *</Label>
+                    <Label htmlFor="ed-html">
+                      URL HTTPS autorizada (HTML / AppSheet) *
+                    </Label>
                     <Input
                       id="ed-html"
                       type="url"
                       required
                       value={form.source_url}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        const nextUrl = e.target.value;
                         setForm((prev) => ({
                           ...prev,
-                          source_url: e.target.value,
-                        }))
-                      }
+                          source_url: nextUrl,
+                          sandbox: isAppSheetUrl(nextUrl)
+                            ? APPSHEET_SANDBOX_PRESET
+                            : prev.sandbox,
+                        }));
+                      }}
                     />
                   </div>
+                  {isAppSheetUrl(form.source_url) && (
+                    <div className="rounded-md border border-[#159F91]/35 bg-[#EBF7F5] px-3 py-2 text-[11px] text-[#0F7E73]">
+                      <strong>Google AppSheet detectado:</strong> se aplican los
+                      permisos seguros cross-origin recomendados. Verifique{" "}
+                      <em>Allow app embedding</em> en AppSheet.
+                    </div>
+                  )}
                   <HostAuthorizationNotice
                     url={form.source_url}
                     hostType="HTML"
@@ -615,6 +651,17 @@ export function ModuleDetailEditor({
                         </label>
                       ))}
                     </div>
+                  </div>
+                  <div className="flex items-center justify-between rounded-md border border-slate-200 bg-white px-3 py-2">
+                    <span className="text-xs font-medium text-slate-800">
+                      Mostrar botón &quot;Abrir en pestaña&quot;
+                    </span>
+                    <Switch
+                      checked={form.allow_external_open}
+                      onCheckedChange={(v) =>
+                        setForm((prev) => ({ ...prev, allow_external_open: v }))
+                      }
+                    />
                   </div>
                 </div>
               )}
