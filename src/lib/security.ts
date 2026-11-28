@@ -124,6 +124,23 @@ export function isAllowedHtmlAppUrl(rawUrl: string): boolean {
   }
 }
 
+export const PDF_STORAGE_BUCKET = "corporate-documents";
+export const MAX_PDF_UPLOAD_BYTES = 20 * 1024 * 1024; // 20 MB
+
+/**
+ * Valida que una ruta interna de PDF en Supabase Storage siga el formato seguro
+ * generado por el servidor y no contenga traversal (..).
+ */
+export function isSafeDocumentStoragePath(
+  path: string | null | undefined
+): boolean {
+  if (!path || typeof path !== "string") return false;
+  if (path.includes("..") || path.startsWith("/") || path.length > 260) {
+    return false;
+  }
+  return /^pdfs\/\d{4}\/\d{2}\/[a-z0-9._-]+\.pdf$/i.test(path);
+}
+
 /**
  * Valida URLs de documentos PDF corporativos (HTTPS + Supabase Storage o allowlist).
  */

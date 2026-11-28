@@ -2,9 +2,31 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { verifyAdminApiRequest } from "@/lib/auth";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { createAdminSupabaseClient } from "@/lib/supabase/admin";
+import { isSupabaseAdminConfigured } from "@/lib/supabase/env";
+import {
+  isSafeDocumentStoragePath,
+  PDF_STORAGE_BUCKET,
+} from "@/lib/security";
 import { createModuleSchema, updateModuleSchema } from "@/lib/validators";
 import { logAdminAction } from "@/lib/audit";
 import { DEFAULT_RENDER_MODE_BY_TYPE } from "@/types/modules";
+
+async function removeStoragePdfBestEffort(path: unknown) {
+  if (
+    typeof path !== "string" ||
+    !isSafeDocumentStoragePath(path) ||
+    !isSupabaseAdminConfigured()
+  ) {
+    return;
+  }
+  try {
+    const admin = createAdminSupabaseClient();
+    await admin.storage.from(PDF_STORAGE_BUCKET).remove([path]);
+  } catch {
+    // Limpieza best-effort: no interrumpir la operación principal
+  }
+}
 
 const uuidSchema = z.string().uuid();
 
@@ -176,6 +198,18 @@ export async function PATCH(request: Request, context: RouteContext) {
       );
     }
 
+    // Limpiar PDF anterior en Storage si fue reemplazado o si el módulo dejó de ser PDF
+    const oldStoragePath = (current.config as Record<string, unknown> | null)
+      ?.storage_path;
+    const newStoragePath = (data.config as Record<string, unknown> | null)
+      ?.storage_path;
+    if (
+      typeof oldStoragePath === "string" &&
+      oldStoragePath !== newStoragePath
+    ) {
+      await removeStoragePdfBestEffort(oldStoragePath);
+    }
+
     await logAdminAction({
       actorId: auth.session.userId,
       actorEmail: auth.session.profile.email,
@@ -203,6 +237,12 @@ export async function DELETE(request: Request, context: RouteContext) {
   }
 
   const supabase = await createServerSupabaseClient();
+  const { data: existing } = await supabase
+    .from("modules")
+    .select("config")
+    .eq("id", id)
+    .maybeSingle();
+
   const { error } = await supabase.from("modules").delete().eq("id", id);
 
   if (error) {
@@ -211,6 +251,10 @@ export async function DELETE(request: Request, context: RouteContext) {
       { status: 500 }
     );
   }
+
+  const oldStoragePath = (existing?.config as Record<string, unknown> | null)
+    ?.storage_path;
+  await removeStoragePdfBestEffort(oldStoragePath);
 
   await logAdminAction({
     actorId: auth.session.userId,

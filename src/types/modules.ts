@@ -25,6 +25,9 @@ export interface ModuleConfig {
   // PDF / DOCUMENT
   allow_download?: boolean;
   open_toolbar?: boolean;
+  storage_path?: string | null;
+  file_name?: string | null;
+  file_size?: number | null;
 }
 
 export interface CorporateModule {

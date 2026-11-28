@@ -10,7 +10,10 @@ import { PowerBIViewer } from "@/modules/powerbi/PowerBIViewer";
 import { HTMLViewer } from "@/modules/html/HTMLViewer";
 import { PDFViewer } from "@/modules/documents/PDFViewer";
 import { getRegisteredModuleComponent } from "@/modules/registry";
-import { isAllowedDocumentUrl } from "@/lib/security";
+import {
+  isAllowedDocumentUrl,
+  isSafeDocumentStoragePath,
+} from "@/lib/security";
 import { Button } from "@/components/ui/button";
 
 interface ModuleRendererProps {
@@ -30,19 +33,30 @@ export function ModuleRenderer({ module, profile }: ModuleRendererProps) {
     module.module_type === "HTML" ||
     module.module_type === "PDF";
 
+  const hasUploadedPdf =
+    module.module_type === "PDF" &&
+    isSafeDocumentStoragePath(module.config?.storage_path);
+  const hasExternalPdf =
+    module.module_type === "PDF" &&
+    Boolean(module.source_url) &&
+    isAllowedDocumentUrl(module.source_url || "");
+
   const canDownloadPdf =
     module.module_type === "PDF" &&
     Boolean(module.config?.allow_download) &&
-    Boolean(module.source_url) &&
-    isAllowedDocumentUrl(module.source_url || "");
+    (hasUploadedPdf || hasExternalPdf);
+
+  const downloadHref = hasUploadedPdf
+    ? `/api/modules/${module.id}/document?download=1`
+    : module.source_url || "#";
 
   const extraActions = canDownloadPdf ? (
     <Button asChild variant="outline" size="sm" className="h-7 px-2.5 text-xs">
       <a
-        href={module.source_url || "#"}
-        target="_blank"
-        rel="noopener noreferrer"
-        download
+        href={downloadHref}
+        target={hasUploadedPdf ? undefined : "_blank"}
+        rel={hasUploadedPdf ? undefined : "noopener noreferrer"}
+        download={module.config?.file_name || true}
       >
         <Download className="h-3.5 w-3.5" />
         <span className="hidden sm:inline">Descargar PDF</span>

@@ -48,6 +48,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { PdfUploaderField } from "@/components/admin/pdf-uploader-field";
 
 interface ModuleDetailEditorProps {
   module: CorporateModule;
@@ -99,6 +100,9 @@ export function ModuleDetailEditor({
       initialModule.config?.open_toolbar !== undefined
         ? Boolean(initialModule.config.open_toolbar)
         : true,
+    storage_path: initialModule.config?.storage_path || "",
+    file_name: initialModule.config?.file_name || "",
+    file_size: initialModule.config?.file_size ?? null,
   });
 
   const [assignedUserIds, setAssignedUserIds] = useState<string[]>(
@@ -143,11 +147,18 @@ export function ModuleDetailEditor({
       config = {
         allow_download: form.allow_download,
         open_toolbar: form.open_toolbar,
+        storage_path: form.storage_path || null,
+        file_name: form.file_name || null,
+        file_size: form.file_size ?? null,
       };
     }
 
     const isInternal =
       form.module_type === "APP" || form.module_type === "TOOL";
+    const resolvedSourceUrl =
+      isInternal || (form.module_type === "PDF" && Boolean(form.storage_path))
+        ? null
+        : form.source_url.trim() || null;
 
     try {
       const res = await fetch(`/api/admin/modules/${mod.id}`, {
@@ -161,7 +172,7 @@ export function ModuleDetailEditor({
           category: selectedCat?.name || mod.category || "General",
           module_type: form.module_type,
           render_mode: DEFAULT_RENDER_MODE_BY_TYPE[form.module_type],
-          source_url: isInternal ? null : form.source_url.trim(),
+          source_url: resolvedSourceUrl,
           icon: form.icon,
           config,
           sort_order: Number(form.sort_order) || 0,
@@ -569,21 +580,38 @@ export function ModuleDetailEditor({
 
               {form.module_type === "PDF" && (
                 <div className="space-y-3 rounded-lg border border-rose-200 bg-rose-50/40 p-3.5">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="ed-pdf">URL HTTPS del PDF *</Label>
-                    <Input
-                      id="ed-pdf"
-                      type="url"
-                      required
-                      value={form.source_url}
-                      onChange={(e) =>
-                        setForm((prev) => ({
-                          ...prev,
-                          source_url: e.target.value,
-                        }))
-                      }
-                    />
-                  </div>
+                  <PdfUploaderField
+                    storagePath={form.storage_path}
+                    fileName={form.file_name}
+                    fileSize={form.file_size}
+                    sourceUrl={form.source_url}
+                    onUploaded={(file) =>
+                      setForm((prev) => ({
+                        ...prev,
+                        source_url: "",
+                        storage_path: file.storage_path,
+                        file_name: file.file_name,
+                        file_size: file.file_size,
+                      }))
+                    }
+                    onClearUpload={() =>
+                      setForm((prev) => ({
+                        ...prev,
+                        storage_path: "",
+                        file_name: "",
+                        file_size: null,
+                      }))
+                    }
+                    onSourceUrlChange={(url) =>
+                      setForm((prev) => ({
+                        ...prev,
+                        source_url: url,
+                        storage_path: "",
+                        file_name: "",
+                        file_size: null,
+                      }))
+                    }
+                  />
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div className="flex items-center justify-between rounded-md border border-slate-200 bg-white px-3 py-2">
                       <span className="text-xs font-medium">

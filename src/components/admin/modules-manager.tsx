@@ -58,6 +58,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { PdfUploaderField } from "@/components/admin/pdf-uploader-field";
 
 interface ModulesManagerProps {
   initialModules: ModuleWithAssignments[];
@@ -100,6 +101,9 @@ interface CreateFormState {
   sandbox: string[];
   allow_download: boolean;
   open_toolbar: boolean;
+  storage_path: string;
+  file_name: string;
+  file_size: number | null;
   user_ids: string[];
 }
 
@@ -122,6 +126,9 @@ function makeDefaultForm(categories: Category[]): CreateFormState {
     sandbox: ["allow-scripts", "allow-forms"],
     allow_download: false,
     open_toolbar: true,
+    storage_path: "",
+    file_name: "",
+    file_size: null,
     user_ids: [],
   };
 }
@@ -253,11 +260,18 @@ export function ModulesManager({
       config = {
         allow_download: form.allow_download,
         open_toolbar: form.open_toolbar,
+        storage_path: form.storage_path || null,
+        file_name: form.file_name || null,
+        file_size: form.file_size ?? null,
       };
     }
 
     const isInternal =
       form.module_type === "APP" || form.module_type === "TOOL";
+    const resolvedSourceUrl =
+      isInternal || (form.module_type === "PDF" && Boolean(form.storage_path))
+        ? null
+        : form.source_url.trim() || null;
 
     try {
       const res = await fetch("/api/admin/modules", {
@@ -271,7 +285,7 @@ export function ModulesManager({
           category: selectedCat?.name || "General",
           module_type: form.module_type,
           render_mode: DEFAULT_RENDER_MODE_BY_TYPE[form.module_type],
-          source_url: isInternal ? null : form.source_url.trim(),
+          source_url: resolvedSourceUrl,
           icon: form.icon,
           config,
           sort_order: Number(form.sort_order) || 0,
@@ -854,30 +868,49 @@ export function ModulesManager({
             {/* Configuración específica PDF */}
             {form.module_type === "PDF" && (
               <div className="space-y-3 rounded-lg border border-rose-200 bg-rose-50/40 p-3.5">
-                <div className="space-y-1.5">
-                  <Label htmlFor="m-pdf-url">URL HTTPS del documento PDF *</Label>
-                  <Input
-                    id="m-pdf-url"
-                    type="url"
-                    required
-                    placeholder="https://tu-proyecto.supabase.co/storage/v1/object/public/..."
-                    value={form.source_url}
-                    onChange={(e) =>
-                      setForm((prev) => ({
+                <PdfUploaderField
+                  storagePath={form.storage_path}
+                  fileName={form.file_name}
+                  fileSize={form.file_size}
+                  sourceUrl={form.source_url}
+                  onUploaded={(file) => {
+                    const suggestedName = file.file_name
+                      .replace(/\.pdf$/i, "")
+                      .replace(/[_-]+/g, " ")
+                      .trim();
+                    setForm((prev) => {
+                      const nextName = prev.name.trim()
+                        ? prev.name
+                        : suggestedName;
+                      return {
                         ...prev,
-                        source_url: e.target.value,
-                      }))
-                    }
-                  />
-                  <p className="text-[11px] text-slate-600">
-                    Autorizado automáticamente para Supabase Storage (*.supabase.co)
-                    y dominios en{" "}
-                    <code className="rounded bg-white px-1">
-                      ALLOWED_DOCUMENT_HOSTS
-                    </code>
-                    .
-                  </p>
-                </div>
+                        name: nextName,
+                        slug: prev.slugTouched ? prev.slug : slugify(nextName),
+                        source_url: "",
+                        storage_path: file.storage_path,
+                        file_name: file.file_name,
+                        file_size: file.file_size,
+                      };
+                    });
+                  }}
+                  onClearUpload={() =>
+                    setForm((prev) => ({
+                      ...prev,
+                      storage_path: "",
+                      file_name: "",
+                      file_size: null,
+                    }))
+                  }
+                  onSourceUrlChange={(url) =>
+                    setForm((prev) => ({
+                      ...prev,
+                      source_url: url,
+                      storage_path: "",
+                      file_name: "",
+                      file_size: null,
+                    }))
+                  }
+                />
 
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div className="flex items-center justify-between rounded-md border border-slate-200 bg-white px-3 py-2">

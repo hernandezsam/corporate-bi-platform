@@ -2,7 +2,10 @@
 
 import { useState } from "react";
 import type { CorporateModule } from "@/types/modules";
-import { isAllowedDocumentUrl } from "@/lib/security";
+import {
+  isAllowedDocumentUrl,
+  isSafeDocumentStoragePath,
+} from "@/lib/security";
 import { cn } from "@/lib/utils";
 import { ModuleLoading } from "@/modules/shared/ModuleLoading";
 import { ModuleError } from "@/modules/shared/ModuleError";
@@ -19,23 +22,30 @@ export function PDFViewer({
   isFullscreen,
 }: PDFViewerProps) {
   const [loading, setLoading] = useState(true);
-  const rawUrl = module.source_url || "";
 
-  if (!rawUrl || !isAllowedDocumentUrl(rawUrl)) {
+  const hasUploadedPdf = isSafeDocumentStoragePath(module.config?.storage_path);
+  const rawExternalUrl = module.source_url || "";
+  const hasExternalUrl =
+    Boolean(rawExternalUrl) && isAllowedDocumentUrl(rawExternalUrl);
+
+  if (!hasUploadedPdf && !hasExternalUrl) {
     return (
       <ModuleError
-        title="Documento PDF no autorizado"
-        description="La ubicación del documento debe utilizar HTTPS y provenir de Supabase Storage o de un dominio registrado en ALLOWED_DOCUMENT_HOSTS."
+        title="Documento PDF no disponible o no autorizado"
+        description="Este módulo no tiene un archivo PDF subido ni una URL HTTPS autorizada. Revise su configuración en /admin/modulos."
       />
     );
   }
 
+  const baseSrc = hasUploadedPdf
+    ? `/api/modules/${module.id}/document`
+    : rawExternalUrl;
+
   const showToolbar = module.config?.open_toolbar !== false;
-  const allowDownload = Boolean(module.config?.allow_download);
-  const toolbarFlag = showToolbar && allowDownload ? "1" : "0";
-  const viewerUrl = rawUrl.includes("#")
-    ? rawUrl
-    : `${rawUrl}#toolbar=${toolbarFlag}&navpanes=0&view=FitH`;
+  const toolbarFlag = showToolbar ? "1" : "0";
+  const viewerUrl = baseSrc.includes("#")
+    ? baseSrc
+    : `${baseSrc}#toolbar=${toolbarFlag}&navpanes=0&view=FitH`;
 
   return (
     <div className="relative h-full w-full bg-slate-100">

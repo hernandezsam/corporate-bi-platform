@@ -96,8 +96,11 @@ Por seguridad (OWASP Top 10), la intranet **nunca ejecuta HTML arbitrario** ni u
 3. Ingrese la URL HTTPS y seleccione los permisos mínimos de `sandbox` (nunca se permiten `allow-same-origin` ni `allow-top-navigation`; tampoco se comparten cookies ni JWT de Supabase).
 
 ### Documentos PDF (`PDF`)
-- Los archivos alojados en **Supabase Storage** (`*.supabase.co`) están autorizados por defecto.
-- Para dominios adicionales configure `ALLOWED_DOCUMENT_HOSTS` y `NEXT_PUBLIC_ALLOWED_DOCUMENT_HOSTS`.
+- **Subida directa segura (recomendado)**: Desde `/admin/modulos` (crear o editar módulo) el administrador puede subir archivos `.pdf` de hasta **20 MB** mediante `POST /api/admin/modules/upload-pdf`.
+  - El servidor verifica extensión `.pdf`, tipo MIME y firma binaria (`%PDF-`), y almacena el archivo en el bucket privado `corporate-documents` de Supabase Storage.
+  - Los usuarios autorizados visualizan el PDF a través de `/api/modules/[id]/document`, que valida sesión activa, RLS y asignación en cada solicitud.
+  - Si se reemplaza el archivo o se elimina el módulo, el PDF anterior se elimina automáticamente de Storage.
+- **URL externa HTTPS (alternativa)**: También puede enlazar un PDF en Supabase Storage (`*.supabase.co`) o en dominios configurados en `ALLOWED_DOCUMENT_HOSTS` / `NEXT_PUBLIC_ALLOWED_DOCUMENT_HOSTS`.
 - En `/admin/modulos` puede activar o desactivar el botón **Descargar PDF** por documento (`config.allow_download`).
 
 ---

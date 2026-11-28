@@ -3,6 +3,8 @@ import {
   isAllowedDocumentUrl,
   isAllowedHtmlAppUrl,
   isAllowedPowerBiUrl,
+  isSafeDocumentStoragePath,
+  MAX_PDF_UPLOAD_BYTES,
 } from "@/lib/security";
 import { REGISTERED_APP_KEYS } from "@/modules/registry-meta";
 
@@ -189,6 +191,15 @@ export const moduleConfigSchema = z
     allow: z.array(z.enum(["fullscreen", "clipboard-write"])).max(4).optional(),
     allow_download: z.boolean().optional(),
     open_toolbar: z.boolean().optional(),
+    storage_path: z.string().trim().max(260).nullable().optional(),
+    file_name: z.string().trim().max(180).nullable().optional(),
+    file_size: z
+      .number()
+      .int()
+      .min(0)
+      .max(MAX_PDF_UPLOAD_BYTES)
+      .nullable()
+      .optional(),
   })
   .default({});
 
@@ -248,12 +259,18 @@ export const createModuleSchema = baseModuleObjectSchema.superRefine(
         });
       }
     } else if (data.module_type === "PDF") {
-      if (!data.source_url || !isAllowedDocumentUrl(data.source_url)) {
+      const hasUploadedPdf = isSafeDocumentStoragePath(
+        data.config?.storage_path
+      );
+      const hasValidExternalUrl =
+        Boolean(data.source_url) && isAllowedDocumentUrl(data.source_url || "");
+
+      if (!hasUploadedPdf && !hasValidExternalUrl) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ["source_url"],
           message:
-            "Para documentos PDF ingrese una URL HTTPS autorizada (Supabase Storage o ALLOWED_DOCUMENT_HOSTS).",
+            "Para documentos PDF suba un archivo PDF o ingrese una URL HTTPS autorizada (Supabase Storage o ALLOWED_DOCUMENT_HOSTS).",
         });
       }
     } else if (data.module_type === "APP" || data.module_type === "TOOL") {
