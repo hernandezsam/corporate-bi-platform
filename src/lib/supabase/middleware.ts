@@ -1,5 +1,6 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { buildCspHeader } from "@/lib/csp";
 
 const PUBLIC_INTRANET_ROUTES = [
   "/intranet/login",
@@ -11,6 +12,14 @@ function isPublicIntranetRoute(pathname: string): boolean {
   return PUBLIC_INTRANET_ROUTES.some(
     (route) => pathname === route || pathname.startsWith(`${route}/`)
   );
+}
+
+function withDynamicCsp(
+  response: NextResponse,
+  dynamicHosts: string[] = []
+): NextResponse {
+  response.headers.set("Content-Security-Policy", buildCspHeader(dynamicHosts));
+  return response;
 }
 
 export async function updateSession(request: NextRequest) {
@@ -31,9 +40,9 @@ export async function updateSession(request: NextRequest) {
       const url = request.nextUrl.clone();
       url.pathname = "/intranet/login";
       url.searchParams.set("error", "config_missing");
-      return NextResponse.redirect(url);
+      return withDynamicCsp(NextResponse.redirect(url));
     }
-    return supabaseResponse;
+    return withDynamicCsp(supabaseResponse);
   }
 
   const supabase = createServerClient(supabaseUrl, supabaseAnonKey, {
@@ -65,9 +74,9 @@ export async function updateSession(request: NextRequest) {
       const url = request.nextUrl.clone();
       url.pathname = "/intranet/login";
       url.searchParams.set("next", pathname);
-      return NextResponse.redirect(url);
+      return withDynamicCsp(NextResponse.redirect(url));
     }
-    return supabaseResponse;
+    return withDynamicCsp(supabaseResponse);
   }
 
   // Consultar perfil en base de datos para validar estado activo y rol real
@@ -84,24 +93,37 @@ export async function updateSession(request: NextRequest) {
         const url = request.nextUrl.clone();
         url.pathname = "/intranet/login";
         url.searchParams.set("error", "account_disabled");
-        return NextResponse.redirect(url);
+        return withDynamicCsp(NextResponse.redirect(url));
       }
-      return supabaseResponse;
+      return withDynamicCsp(supabaseResponse);
     }
 
     if (isAdminRoute && profile.role !== "ADMIN") {
       const url = request.nextUrl.clone();
       url.pathname = "/intranet/dashboard";
       url.searchParams.set("error", "forbidden");
-      return NextResponse.redirect(url);
+      return withDynamicCsp(NextResponse.redirect(url));
     }
 
     if (isLoginRoute) {
       const url = request.nextUrl.clone();
       url.pathname = "/intranet/dashboard";
-      return NextResponse.redirect(url);
+      return withDynamicCsp(NextResponse.redirect(url));
     }
   }
 
-  return supabaseResponse;
+  // Inyectar dominios dinámicos autorizados en frame-src para visores de intranet y preview admin
+  let dynamicHosts: string[] = [];
+  if (
+    pathname.startsWith("/intranet/modulos") ||
+    pathname.startsWith("/admin/modulos")
+  ) {
+    const { data: hostRows } = await supabase
+      .from("allowed_module_hosts")
+      .select("hostname")
+      .eq("active", true);
+    dynamicHosts = (hostRows ?? []).map((r) => r.hostname);
+  }
+
+  return withDynamicCsp(supabaseResponse, dynamicHosts);
 }

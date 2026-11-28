@@ -5,9 +5,16 @@ import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { isSupabaseAdminConfigured } from "@/lib/supabase/env";
 import {
+  extractPublicHttpsHostname,
+  isAllowedDocumentUrl,
+  isAllowedHtmlAppUrl,
   isSafeDocumentStoragePath,
   PDF_STORAGE_BUCKET,
 } from "@/lib/security";
+import {
+  getActiveAllowedHostnames,
+  upsertAllowedModuleHost,
+} from "@/services/hosts.service";
 import { createModuleSchema, updateModuleSchema } from "@/lib/validators";
 import { logAdminAction } from "@/lib/audit";
 import { DEFAULT_RENDER_MODE_BY_TYPE } from "@/types/modules";
@@ -146,6 +153,76 @@ export async function PATCH(request: Request, context: RouteContext) {
       );
     }
 
+    // Verificar allowlist de dominios externos (con autorización automática opcional por ADMIN)
+    let authorizedHostRecord = null;
+    if (nextType === "HTML" && mergedForValidation.source_url) {
+      const dbHtmlHosts = await getActiveAllowedHostnames("HTML");
+      if (!isAllowedHtmlAppUrl(mergedForValidation.source_url, dbHtmlHosts)) {
+        const hostname = extractPublicHttpsHostname(
+          mergedForValidation.source_url
+        );
+        if (!hostname) {
+          return NextResponse.json(
+            { error: "La URL HTML debe usar HTTPS y un dominio público válido." },
+            { status: 400 }
+          );
+        }
+        if (!parsed.data.auto_authorize_host) {
+          return NextResponse.json(
+            {
+              error: `El dominio "${hostname}" aún no está autorizado. Active la opción "Autorizar este dominio automáticamente" para habilitarlo.`,
+            },
+            { status: 400 }
+          );
+        }
+        const authRes = await upsertAllowedModuleHost({
+          hostname,
+          hostType: "HTML",
+          actorId: auth.session.userId,
+          notes: `Autorizado al actualizar módulo "${mergedForValidation.name}"`,
+        });
+        if (!authRes.ok) {
+          return NextResponse.json({ error: authRes.error }, { status: 500 });
+        }
+        authorizedHostRecord = authRes.host;
+      }
+    } else if (
+      nextType === "PDF" &&
+      !isSafeDocumentStoragePath(mergedForValidation.config?.storage_path) &&
+      mergedForValidation.source_url
+    ) {
+      const dbPdfHosts = await getActiveAllowedHostnames("PDF");
+      if (!isAllowedDocumentUrl(mergedForValidation.source_url, dbPdfHosts)) {
+        const hostname = extractPublicHttpsHostname(
+          mergedForValidation.source_url
+        );
+        if (!hostname) {
+          return NextResponse.json(
+            { error: "La URL del PDF debe usar HTTPS y un dominio público válido." },
+            { status: 400 }
+          );
+        }
+        if (!parsed.data.auto_authorize_host) {
+          return NextResponse.json(
+            {
+              error: `El dominio "${hostname}" aún no está autorizado para PDF. Active la autorización automática o suba el archivo PDF.`,
+            },
+            { status: 400 }
+          );
+        }
+        const authRes = await upsertAllowedModuleHost({
+          hostname,
+          hostType: "PDF",
+          actorId: auth.session.userId,
+          notes: `Autorizado al actualizar documento "${mergedForValidation.name}"`,
+        });
+        if (!authRes.ok) {
+          return NextResponse.json({ error: authRes.error }, { status: 500 });
+        }
+        authorizedHostRecord = authRes.host;
+      }
+    }
+
     const updatePayload: Record<string, unknown> = {};
     const fields = [
       "name",
@@ -219,7 +296,10 @@ export async function PATCH(request: Request, context: RouteContext) {
       metadata: { updated_fields: Object.keys(updatePayload) },
     });
 
-    return NextResponse.json({ module: data });
+    return NextResponse.json({
+      module: data,
+      authorized_host: authorizedHostRecord,
+    });
   } catch {
     return NextResponse.json({ error: "Solicitud inválida." }, { status: 400 });
   }

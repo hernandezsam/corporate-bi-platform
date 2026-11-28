@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { requireAdminUser } from "@/lib/auth";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { getAllAllowedHosts } from "@/services/hosts.service";
 import { ModulesManager } from "@/components/admin/modules-manager";
 import type { Category, Profile } from "@/types/database";
 import type { CorporateModule, ModuleWithAssignments } from "@/types/modules";
@@ -18,6 +19,7 @@ export default async function AdminModulosPage() {
     { data: categories },
     { data: profiles },
     { data: assignments },
+    allowedHosts,
   ] = await Promise.all([
     supabase
       .from("modules")
@@ -34,6 +36,7 @@ export default async function AdminModulosPage() {
       .select("*")
       .order("full_name", { ascending: true }),
     supabase.from("user_modules").select("module_id, user_id"),
+    getAllAllowedHosts(),
   ]);
 
   const map = new Map<string, string[]>();
@@ -59,6 +62,7 @@ export default async function AdminModulosPage() {
       initialModules={enriched}
       categories={(categories as Category[]) ?? []}
       users={(profiles as Profile[]) ?? []}
+      initialAllowedHosts={allowedHosts}
     />
   );
 }

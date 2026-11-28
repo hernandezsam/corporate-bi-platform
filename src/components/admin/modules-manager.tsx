@@ -7,6 +7,7 @@ import {
   AlertCircle,
   CheckCircle2,
   ExternalLink,
+  Globe,
   Loader2,
   Pencil,
   Plus,
@@ -18,6 +19,7 @@ import type { Category, Profile } from "@/types/database";
 import {
   DEFAULT_RENDER_MODE_BY_TYPE,
   MODULE_TYPE_LABELS,
+  type AllowedModuleHost,
   type ModuleConfig,
   type ModuleType,
   type ModuleWithAssignments,
@@ -59,11 +61,14 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { PdfUploaderField } from "@/components/admin/pdf-uploader-field";
+import { HostAuthorizationNotice } from "@/components/admin/host-authorization-notice";
+import { AllowedHostsDialog } from "@/components/admin/allowed-hosts-dialog";
 
 interface ModulesManagerProps {
   initialModules: ModuleWithAssignments[];
   categories: Category[];
   users: Profile[];
+  initialAllowedHosts: AllowedModuleHost[];
 }
 
 const SANDBOX_OPTIONS = [
@@ -104,6 +109,7 @@ interface CreateFormState {
   storage_path: string;
   file_name: string;
   file_size: number | null;
+  auto_authorize_host: boolean;
   user_ids: string[];
 }
 
@@ -129,6 +135,7 @@ function makeDefaultForm(categories: Category[]): CreateFormState {
     storage_path: "",
     file_name: "",
     file_size: null,
+    auto_authorize_host: true,
     user_ids: [],
   };
 }
@@ -137,10 +144,14 @@ export function ModulesManager({
   initialModules,
   categories,
   users,
+  initialAllowedHosts,
 }: ModulesManagerProps) {
   const router = useRouter();
   const [modules, setModules] =
     useState<ModuleWithAssignments[]>(initialModules);
+  const [allowedHosts, setAllowedHosts] =
+    useState<AllowedModuleHost[]>(initialAllowedHosts);
+  const [hostsDialogOpen, setHostsDialogOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState<string>("ALL");
   const [categoryFilter, setCategoryFilter] = useState<string>("ALL");
@@ -291,6 +302,7 @@ export function ModulesManager({
           sort_order: Number(form.sort_order) || 0,
           active: form.active,
           user_ids: form.user_ids,
+          auto_authorize_host: form.auto_authorize_host,
         }),
       });
 
@@ -304,11 +316,20 @@ export function ModulesManager({
       }
 
       setModules((prev) => [...prev, data.module]);
+      if (data.authorized_host) {
+        const newHost = data.authorized_host as AllowedModuleHost;
+        setAllowedHosts((prev) => [
+          newHost,
+          ...prev.filter((h) => h.id !== newHost.id),
+        ]);
+      }
       setCreateOpen(false);
       setForm(makeDefaultForm(categories));
       setFeedback({
         type: "success",
-        text: `Módulo "${data.module.name}" creado correctamente.`,
+        text: data.authorized_host
+          ? `Módulo "${data.module.name}" creado y dominio "${data.authorized_host.hostname}" autorizado automáticamente.`
+          : `Módulo "${data.module.name}" creado correctamente.`,
       });
       router.refresh();
     } catch {
@@ -401,10 +422,25 @@ export function ModulesManager({
             catálogo unificado.
           </p>
         </div>
-        <Button onClick={() => setCreateOpen(true)}>
-          <Plus className="h-4 w-4" />
-          Nuevo módulo
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setHostsDialogOpen(true)}
+          >
+            <Globe className="h-4 w-4 text-[#159F91]" />
+            Dominios autorizados
+            {allowedHosts.filter((h) => h.active).length > 0 && (
+              <Badge variant="secondary" className="ml-1 px-1.5 py-0 text-[10px]">
+                {allowedHosts.filter((h) => h.active).length}
+              </Badge>
+            )}
+          </Button>
+          <Button onClick={() => setCreateOpen(true)}>
+            <Plus className="h-4 w-4" />
+            Nuevo módulo
+          </Button>
+        </div>
       </div>
 
       {feedback && (
@@ -828,18 +864,20 @@ export function ModulesManager({
                     }
                   />
                   <p className="text-[11px] text-slate-600">
-                    El dominio debe estar habilitado en{" "}
-                    <code className="rounded bg-white px-1">
-                      ALLOWED_HTML_APP_HOSTS
-                    </code>{" "}
-                    (y{" "}
-                    <code className="rounded bg-white px-1">
-                      NEXT_PUBLIC_ALLOWED_HTML_HOSTS
-                    </code>
-                    ). Se aísla con sandbox estricto y sin compartir cookies ni
-                    tokens.
+                    El iframe se aísla con sandbox estricto y sin compartir
+                    cookies ni tokens de sesión.
                   </p>
                 </div>
+
+                <HostAuthorizationNotice
+                  url={form.source_url}
+                  hostType="HTML"
+                  allowedHosts={allowedHosts}
+                  autoAuthorize={form.auto_authorize_host}
+                  onAutoAuthorizeChange={(next) =>
+                    setForm((prev) => ({ ...prev, auto_authorize_host: next }))
+                  }
+                />
 
                 <div className="space-y-2">
                   <Label className="text-xs">
@@ -911,6 +949,21 @@ export function ModulesManager({
                     }))
                   }
                 />
+
+                {!form.storage_path && form.source_url && (
+                  <HostAuthorizationNotice
+                    url={form.source_url}
+                    hostType="PDF"
+                    allowedHosts={allowedHosts}
+                    autoAuthorize={form.auto_authorize_host}
+                    onAutoAuthorizeChange={(next) =>
+                      setForm((prev) => ({
+                        ...prev,
+                        auto_authorize_host: next,
+                      }))
+                    }
+                  />
+                )}
 
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div className="flex items-center justify-between rounded-md border border-slate-200 bg-white px-3 py-2">
@@ -1083,6 +1136,13 @@ export function ModulesManager({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {/* Dialog Dominios Autorizados */}
+      <AllowedHostsDialog
+        open={hostsDialogOpen}
+        onOpenChange={setHostsDialogOpen}
+        hosts={allowedHosts}
+        onHostsChange={setAllowedHosts}
+      />
     </div>
   );
 }

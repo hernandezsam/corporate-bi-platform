@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { z } from "zod";
 import { requireAdminUser } from "@/lib/auth";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { getAllAllowedHosts } from "@/services/hosts.service";
 import { ModuleDetailEditor } from "@/components/admin/module-detail-editor";
 import type { Category, Profile } from "@/types/database";
 import type { CorporateModule } from "@/types/modules";
@@ -28,6 +29,7 @@ export default async function AdminModuloDetailPage({
     { data: categories },
     { data: users },
     { data: assignments },
+    allowedHosts,
   ] = await Promise.all([
     supabase.from("modules").select("*").eq("id", id).maybeSingle(),
     supabase
@@ -40,6 +42,7 @@ export default async function AdminModuloDetailPage({
       .select("*")
       .order("full_name", { ascending: true }),
     supabase.from("user_modules").select("user_id").eq("module_id", id),
+    getAllAllowedHosts(),
   ]);
 
   if (!mod) {
@@ -53,6 +56,7 @@ export default async function AdminModuloDetailPage({
       users={(users as Profile[]) ?? []}
       initialAssignedUserIds={(assignments ?? []).map((a) => a.user_id)}
       adminProfile={adminProfile}
+      initialAllowedHosts={allowedHosts}
     />
   );
 }

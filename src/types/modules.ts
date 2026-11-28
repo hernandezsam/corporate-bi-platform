@@ -113,6 +113,19 @@ export interface RegisteredModuleProps {
   profile: Pick<Profile, "id" | "full_name" | "email" | "role">;
 }
 
+export type AllowedHostType = "HTML" | "PDF" | "ALL";
+
+export interface AllowedModuleHost {
+  id: string;
+  hostname: string;
+  host_type: AllowedHostType;
+  notes: string;
+  active: boolean;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export const MODULE_TYPE_LABELS: Record<ModuleType, string> = {
   POWERBI: "Power BI",
   APP: "Aplicación",

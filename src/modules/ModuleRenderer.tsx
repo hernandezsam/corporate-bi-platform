@@ -19,13 +19,20 @@ import { Button } from "@/components/ui/button";
 interface ModuleRendererProps {
   module: CorporateModule;
   profile: Pick<Profile, "id" | "full_name" | "email" | "role">;
+  allowedHtmlHosts?: string[];
+  allowedDocumentHosts?: string[];
 }
 
 /**
  * Motor Universal de Renderizado de Módulos Corporativos de Findex.
  * Identifica automáticamente el tipo de módulo y despacha al visor seguro correspondiente.
  */
-export function ModuleRenderer({ module, profile }: ModuleRendererProps) {
+export function ModuleRenderer({
+  module,
+  profile,
+  allowedHtmlHosts = [],
+  allowedDocumentHosts = [],
+}: ModuleRendererProps) {
   const [reloadKey, setReloadKey] = useState(0);
 
   const isIframeModule =
@@ -39,7 +46,7 @@ export function ModuleRenderer({ module, profile }: ModuleRendererProps) {
   const hasExternalPdf =
     module.module_type === "PDF" &&
     Boolean(module.source_url) &&
-    isAllowedDocumentUrl(module.source_url || "");
+    isAllowedDocumentUrl(module.source_url || "", allowedDocumentHosts);
 
   const canDownloadPdf =
     module.module_type === "PDF" &&
@@ -88,6 +95,7 @@ export function ModuleRenderer({ module, profile }: ModuleRendererProps) {
                 module={module}
                 reloadKey={reloadKey}
                 isFullscreen={isFullscreen}
+                allowedHosts={allowedHtmlHosts}
               />
             );
 
@@ -97,6 +105,7 @@ export function ModuleRenderer({ module, profile }: ModuleRendererProps) {
                 module={module}
                 reloadKey={reloadKey}
                 isFullscreen={isFullscreen}
+                allowedHosts={allowedDocumentHosts}
               />
             );
 

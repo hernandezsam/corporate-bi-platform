@@ -2,7 +2,17 @@ import { NextResponse } from "next/server";
 import { verifyAdminApiRequest } from "@/lib/auth";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { createModuleSchema } from "@/lib/validators";
-import { slugify } from "@/lib/security";
+import {
+  extractPublicHttpsHostname,
+  isAllowedDocumentUrl,
+  isAllowedHtmlAppUrl,
+  isSafeDocumentStoragePath,
+  slugify,
+} from "@/lib/security";
+import {
+  getActiveAllowedHostnames,
+  upsertAllowedModuleHost,
+} from "@/services/hosts.service";
 import { logAdminAction } from "@/lib/audit";
 import { DEFAULT_RENDER_MODE_BY_TYPE } from "@/types/modules";
 
@@ -83,6 +93,85 @@ export async function POST(request: Request) {
     }
 
     const supabase = await createServerSupabaseClient();
+    let authorizedHostRecord = null;
+
+    // Validar allowlist de dominios externos (env vars + tabla allowed_module_hosts)
+    // y autorizar automáticamente el dominio si el ADMIN marcó auto_authorize_host
+    if (parsed.data.module_type === "HTML" && parsed.data.source_url) {
+      const dbHtmlHosts = await getActiveAllowedHostnames("HTML");
+      if (!isAllowedHtmlAppUrl(parsed.data.source_url, dbHtmlHosts)) {
+        const hostname = extractPublicHttpsHostname(parsed.data.source_url);
+        if (!hostname) {
+          return NextResponse.json(
+            {
+              error:
+                "La URL HTML debe usar HTTPS y un dominio público válido.",
+            },
+            { status: 400 }
+          );
+        }
+        if (!parsed.data.auto_authorize_host) {
+          return NextResponse.json(
+            {
+              error: `El dominio "${hostname}" aún no está autorizado. Active la opción "Autorizar este dominio automáticamente" para habilitarlo.`,
+            },
+            { status: 400 }
+          );
+        }
+        const authRes = await upsertAllowedModuleHost({
+          hostname,
+          hostType: "HTML",
+          actorId: auth.session.userId,
+          notes: `Autorizado al crear módulo "${parsed.data.name}"`,
+        });
+        if (!authRes.ok) {
+          return NextResponse.json({ error: authRes.error }, { status: 500 });
+        }
+        authorizedHostRecord = authRes.host;
+        await logAdminAction({
+          actorId: auth.session.userId,
+          actorEmail: auth.session.profile.email,
+          action: "host.auto_authorize",
+          targetType: "module",
+          targetId: authRes.host.id,
+          metadata: { hostname, host_type: "HTML", module_name: parsed.data.name },
+        });
+      }
+    } else if (
+      parsed.data.module_type === "PDF" &&
+      !isSafeDocumentStoragePath(parsed.data.config?.storage_path) &&
+      parsed.data.source_url
+    ) {
+      const dbPdfHosts = await getActiveAllowedHostnames("PDF");
+      if (!isAllowedDocumentUrl(parsed.data.source_url, dbPdfHosts)) {
+        const hostname = extractPublicHttpsHostname(parsed.data.source_url);
+        if (!hostname) {
+          return NextResponse.json(
+            { error: "La URL del PDF debe usar HTTPS y un dominio público válido." },
+            { status: 400 }
+          );
+        }
+        if (!parsed.data.auto_authorize_host) {
+          return NextResponse.json(
+            {
+              error: `El dominio "${hostname}" aún no está autorizado para documentos PDF. Active la autorización automática o suba el archivo PDF directamente.`,
+            },
+            { status: 400 }
+          );
+        }
+        const authRes = await upsertAllowedModuleHost({
+          hostname,
+          hostType: "PDF",
+          actorId: auth.session.userId,
+          notes: `Autorizado al crear documento "${parsed.data.name}"`,
+        });
+        if (!authRes.ok) {
+          return NextResponse.json({ error: authRes.error }, { status: 500 });
+        }
+        authorizedHostRecord = authRes.host;
+      }
+    }
+
     const baseSlug = parsed.data.slug || slugify(parsed.data.name) || "modulo";
 
     // Garantizar unicidad del slug si fue autogenerado
@@ -174,6 +263,7 @@ export async function POST(request: Request) {
           assigned_user_ids: assignedUserIds,
           assigned_users_count: assignedUserIds.length,
         },
+        authorized_host: authorizedHostRecord,
       },
       { status: 201 }
     );

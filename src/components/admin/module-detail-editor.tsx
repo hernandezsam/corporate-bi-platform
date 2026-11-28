@@ -18,6 +18,7 @@ import type { Category, Profile } from "@/types/database";
 import {
   DEFAULT_RENDER_MODE_BY_TYPE,
   MODULE_TYPE_LABELS,
+  type AllowedModuleHost,
   type CorporateModule,
   type ModuleConfig,
   type ModuleType,
@@ -49,6 +50,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { PdfUploaderField } from "@/components/admin/pdf-uploader-field";
+import { HostAuthorizationNotice } from "@/components/admin/host-authorization-notice";
 
 interface ModuleDetailEditorProps {
   module: CorporateModule;
@@ -56,6 +58,7 @@ interface ModuleDetailEditorProps {
   users: Profile[];
   initialAssignedUserIds: string[];
   adminProfile: Profile;
+  initialAllowedHosts: AllowedModuleHost[];
 }
 
 const SANDBOX_OPTIONS = [
@@ -72,9 +75,12 @@ export function ModuleDetailEditor({
   users,
   initialAssignedUserIds,
   adminProfile,
+  initialAllowedHosts,
 }: ModuleDetailEditorProps) {
   const router = useRouter();
   const [mod, setMod] = useState<CorporateModule>(initialModule);
+  const [allowedHosts, setAllowedHosts] =
+    useState<AllowedModuleHost[]>(initialAllowedHosts);
   const [showPreview, setShowPreview] = useState(false);
 
   const [form, setForm] = useState({
@@ -103,6 +109,7 @@ export function ModuleDetailEditor({
     storage_path: initialModule.config?.storage_path || "",
     file_name: initialModule.config?.file_name || "",
     file_size: initialModule.config?.file_size ?? null,
+    auto_authorize_host: true,
   });
 
   const [assignedUserIds, setAssignedUserIds] = useState<string[]>(
@@ -177,6 +184,7 @@ export function ModuleDetailEditor({
           config,
           sort_order: Number(form.sort_order) || 0,
           active: form.active,
+          auto_authorize_host: form.auto_authorize_host,
         }),
       });
 
@@ -190,9 +198,18 @@ export function ModuleDetailEditor({
       }
 
       setMod(data.module);
+      if (data.authorized_host) {
+        const newHost = data.authorized_host as AllowedModuleHost;
+        setAllowedHosts((prev) => [
+          newHost,
+          ...prev.filter((h) => h.id !== newHost.id),
+        ]);
+      }
       setFeedback({
         type: "success",
-        text: "Cambios del módulo guardados correctamente.",
+        text: data.authorized_host
+          ? `Cambios guardados y dominio "${data.authorized_host.hostname}" autorizado automáticamente.`
+          : "Cambios del módulo guardados correctamente.",
       });
       router.refresh();
     } catch {
@@ -358,6 +375,18 @@ export function ModuleDetailEditor({
               email: adminProfile.email,
               role: adminProfile.role,
             }}
+            allowedHtmlHosts={allowedHosts
+              .filter(
+                (h) =>
+                  h.active && (h.host_type === "HTML" || h.host_type === "ALL")
+              )
+              .map((h) => h.hostname)}
+            allowedDocumentHosts={allowedHosts
+              .filter(
+                (h) =>
+                  h.active && (h.host_type === "PDF" || h.host_type === "ALL")
+              )
+              .map((h) => h.hostname)}
           />
         </div>
       )}
@@ -556,6 +585,18 @@ export function ModuleDetailEditor({
                       }
                     />
                   </div>
+                  <HostAuthorizationNotice
+                    url={form.source_url}
+                    hostType="HTML"
+                    allowedHosts={allowedHosts}
+                    autoAuthorize={form.auto_authorize_host}
+                    onAutoAuthorizeChange={(next) =>
+                      setForm((prev) => ({
+                        ...prev,
+                        auto_authorize_host: next,
+                      }))
+                    }
+                  />
                   <div className="space-y-2">
                     <Label className="text-xs">Sandbox del iframe</Label>
                     <div className="grid gap-2 sm:grid-cols-2">
@@ -612,6 +653,20 @@ export function ModuleDetailEditor({
                       }))
                     }
                   />
+                  {!form.storage_path && form.source_url && (
+                    <HostAuthorizationNotice
+                      url={form.source_url}
+                      hostType="PDF"
+                      allowedHosts={allowedHosts}
+                      autoAuthorize={form.auto_authorize_host}
+                      onAutoAuthorizeChange={(next) =>
+                        setForm((prev) => ({
+                          ...prev,
+                          auto_authorize_host: next,
+                        }))
+                      }
+                    />
+                  )}
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div className="flex items-center justify-between rounded-md border border-slate-200 bg-white px-3 py-2">
                       <span className="text-xs font-medium">

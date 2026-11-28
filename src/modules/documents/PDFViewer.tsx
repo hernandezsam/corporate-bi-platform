@@ -14,19 +14,22 @@ interface PDFViewerProps {
   module: CorporateModule;
   reloadKey: number;
   isFullscreen: boolean;
+  allowedHosts?: string[];
 }
 
 export function PDFViewer({
   module,
   reloadKey,
   isFullscreen,
+  allowedHosts = [],
 }: PDFViewerProps) {
   const [loading, setLoading] = useState(true);
 
   const hasUploadedPdf = isSafeDocumentStoragePath(module.config?.storage_path);
   const rawExternalUrl = module.source_url || "";
   const hasExternalUrl =
-    Boolean(rawExternalUrl) && isAllowedDocumentUrl(rawExternalUrl);
+    Boolean(rawExternalUrl) &&
+    isAllowedDocumentUrl(rawExternalUrl, allowedHosts);
 
   if (!hasUploadedPdf && !hasExternalUrl) {
     return (

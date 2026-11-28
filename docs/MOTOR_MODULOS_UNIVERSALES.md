@@ -89,11 +89,11 @@ No es necesario modificar rutas, sidebar, autenticación ni control de permisos.
 Por seguridad (OWASP Top 10), la intranet **nunca ejecuta HTML arbitrario** ni utiliza `dangerouslySetInnerHTML`, y exige dominios explícitamente autorizados en las variables de entorno (tanto en `.env.local` como en **Render.com**):
 
 ### Aplicaciones HTML externas (`HTML`)
-1. Configure en Render (o `.env.local`):
-   - `ALLOWED_HTML_APP_HOSTS=apps.findex.cl,*.mi-dominio.cl`
-   - `NEXT_PUBLIC_ALLOWED_HTML_HOSTS=apps.findex.cl,*.mi-dominio.cl`
-2. En `/admin/modulos` → **Nuevo módulo** → Tipo **App HTML externa**.
-3. Ingrese la URL HTTPS y seleccione los permisos mínimos de `sandbox` (nunca se permiten `allow-same-origin` ni `allow-top-navigation`; tampoco se comparten cookies ni JWT de Supabase).
+1. En `/admin/modulos` → **Nuevo módulo** → Tipo **App HTML externa**.
+2. Ingrese la URL HTTPS pública (ej. `https://apps.findex.cl/mi-dashboard`).
+3. Si el dominio aún no está habilitado, deje marcada la opción **Autorizar y habilitar el dominio automáticamente al guardar**: se registrará en `public.allowed_module_hosts` y se inyectará automáticamente en la política CSP (`frame-src`) sin necesidad de editar variables en Render ni redesplegar.
+4. También puede administrar, activar o revocar dominios en cualquier momento desde el botón **Dominios autorizados** en `/admin/modulos` (o configurar dominios estáticos adicionales mediante `ALLOWED_HTML_APP_HOSTS` / `NEXT_PUBLIC_ALLOWED_HTML_HOSTS`).
+5. Seleccione los permisos mínimos de `sandbox` (nunca se permiten `allow-same-origin` ni `allow-top-navigation`; tampoco se comparten cookies ni JWT de Supabase).
 
 ### Documentos PDF (`PDF`)
 - **Subida directa segura (recomendado)**: Desde `/admin/modulos` (crear o editar módulo) el administrador puede subir archivos `.pdf` de hasta **20 MB** mediante `POST /api/admin/modules/upload-pdf`.

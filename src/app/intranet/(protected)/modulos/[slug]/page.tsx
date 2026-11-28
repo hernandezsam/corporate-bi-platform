@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { requireActiveUser } from "@/lib/auth";
 import { getAuthorizedModuleBySlug } from "@/services/modules.service";
+import { getActiveAllowedHostnames } from "@/services/hosts.service";
 import { moduleSlugSchema } from "@/lib/validators";
 import { ModuleRenderer } from "@/modules/ModuleRenderer";
 import { ModuleError } from "@/modules/shared/ModuleError";
@@ -46,6 +47,11 @@ export default async function IntranetModuleViewerPage({
     );
   }
 
+  const allowedHtmlHosts =
+    mod.module_type === "HTML" ? await getActiveAllowedHostnames("HTML") : [];
+  const allowedDocumentHosts =
+    mod.module_type === "PDF" ? await getActiveAllowedHostnames("PDF") : [];
+
   return (
     <ModuleRenderer
       module={mod}
@@ -55,6 +61,8 @@ export default async function IntranetModuleViewerPage({
         email: profile.email,
         role: profile.role,
       }}
+      allowedHtmlHosts={allowedHtmlHosts}
+      allowedDocumentHosts={allowedDocumentHosts}
     />
   );
 }

@@ -15,11 +15,12 @@ interface HTMLViewerProps {
   module: CorporateModule;
   reloadKey: number;
   isFullscreen: boolean;
+  allowedHosts?: string[];
 }
 
 /**
  * Visor seguro para aplicaciones HTML/CSS/JS externas.
- * - Valida URL HTTPS contra allowlist explícita.
+ * - Valida URL HTTPS contra allowlist explícita (variables de entorno + dominios autorizados en BD).
  * - Aplica iframe sandbox bajo principio de mínimo privilegio (sin allow-same-origin ni allow-top-navigation).
  * - Nunca utiliza dangerouslySetInnerHTML ni comparte el JWT de Supabase con el iframe externo.
  */
@@ -27,15 +28,16 @@ export function HTMLViewer({
   module,
   reloadKey,
   isFullscreen,
+  allowedHosts = [],
 }: HTMLViewerProps) {
   const [loading, setLoading] = useState(true);
   const url = module.source_url || "";
 
-  if (!url || !isAllowedHtmlAppUrl(url)) {
+  if (!url || !isAllowedHtmlAppUrl(url, allowedHosts)) {
     return (
       <ModuleError
         title="Aplicación HTML en dominio no autorizado"
-        description="Por política de seguridad, este módulo requiere una URL HTTPS cuyo dominio esté registrado en ALLOWED_HTML_APP_HOSTS / NEXT_PUBLIC_ALLOWED_HTML_HOSTS."
+        description="Por política de seguridad, este módulo requiere una URL HTTPS cuyo dominio esté habilitado en /admin/modulos (Dominios autorizados) o en ALLOWED_HTML_APP_HOSTS."
       />
     );
   }

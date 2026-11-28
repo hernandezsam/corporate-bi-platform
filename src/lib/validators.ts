@@ -1,9 +1,9 @@
 import { z } from "zod";
 import {
-  isAllowedDocumentUrl,
-  isAllowedHtmlAppUrl,
+  extractPublicHttpsHostname,
   isAllowedPowerBiUrl,
   isSafeDocumentStoragePath,
+  isValidAllowedHostnamePattern,
   MAX_PDF_UPLOAD_BYTES,
 } from "@/lib/security";
 import { REGISTERED_APP_KEYS } from "@/modules/registry-meta";
@@ -236,6 +236,7 @@ const baseModuleObjectSchema = z.object({
     .array(z.string().uuid())
     .max(500, "Máximo 500 usuarios por operación.")
     .optional(),
+  auto_authorize_host: z.boolean().optional().default(false),
 });
 
 export const createModuleSchema = baseModuleObjectSchema.superRefine(
@@ -250,27 +251,28 @@ export const createModuleSchema = baseModuleObjectSchema.superRefine(
         });
       }
     } else if (data.module_type === "HTML") {
-      if (!data.source_url || !isAllowedHtmlAppUrl(data.source_url)) {
+      if (!data.source_url || !extractPublicHttpsHostname(data.source_url)) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ["source_url"],
           message:
-            "Para módulos HTML ingrese una URL HTTPS cuyo dominio esté autorizado en ALLOWED_HTML_APP_HOSTS.",
+            "Para módulos HTML ingrese una URL HTTPS pública válida (no se permite HTTP, localhost ni IPs privadas).",
         });
       }
     } else if (data.module_type === "PDF") {
       const hasUploadedPdf = isSafeDocumentStoragePath(
         data.config?.storage_path
       );
-      const hasValidExternalUrl =
-        Boolean(data.source_url) && isAllowedDocumentUrl(data.source_url || "");
+      const hasPublicHttpsUrl = Boolean(
+        extractPublicHttpsHostname(data.source_url)
+      );
 
-      if (!hasUploadedPdf && !hasValidExternalUrl) {
+      if (!hasUploadedPdf && !hasPublicHttpsUrl) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ["source_url"],
           message:
-            "Para documentos PDF suba un archivo PDF o ingrese una URL HTTPS autorizada (Supabase Storage o ALLOWED_DOCUMENT_HOSTS).",
+            "Para documentos PDF suba un archivo PDF o ingrese una URL HTTPS pública válida.",
         });
       }
     } else if (data.module_type === "APP" || data.module_type === "TOOL") {
@@ -305,6 +307,27 @@ export const bulkUserModuleAssignmentsSchema = z.object({
 export const moduleFavoriteSchema = z.object({
   module_id: z.string().uuid("Módulo inválido."),
   is_favorite: z.boolean(),
+});
+
+export const createAllowedHostSchema = z.object({
+  hostname: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .transform((v) => v.replace(/^https?:\/\//, "").replace(/\/.*$/, ""))
+    .refine((v) => isValidAllowedHostnamePattern(v), {
+      message:
+        "Ingrese un dominio público válido (ej: apps.findex.cl o *.findex.cl). No se permiten localhost ni IPs.",
+    }),
+  host_type: z.enum(["HTML", "PDF", "ALL"]).default("HTML"),
+  notes: z.string().trim().max(240).optional().default(""),
+  active: z.boolean().optional().default(true),
+});
+
+export const updateAllowedHostSchema = z.object({
+  host_type: z.enum(["HTML", "PDF", "ALL"]).optional(),
+  notes: z.string().trim().max(240).optional(),
+  active: z.boolean().optional(),
 });
 
 export const contactFormSchema = z.object({

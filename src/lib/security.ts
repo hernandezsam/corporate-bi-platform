@@ -63,6 +63,56 @@ function isPrivateOrLocalHostname(host: string): boolean {
   return false;
 }
 
+function isIpLiteral(host: string): boolean {
+  const lower = host.toLowerCase();
+  return /^(\d{1,3}\.){3}\d{1,3}$/.test(lower) || lower.includes(":");
+}
+
+const VALID_DNS_HOSTNAME_REGEX =
+  /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+
+/**
+ * Valida un patrón de dominio permitido (ej: "apps.findex.cl" o "*.findex.cl").
+ * Bloquea localhost, IPs privadas/literales y dominios sin TLD.
+ */
+export function isValidAllowedHostnamePattern(raw: string): boolean {
+  const normalized = raw
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, "")
+    .replace(/\/.*$/, "");
+
+  if (!normalized || normalized.length > 253) return false;
+
+  const baseHost = normalized.startsWith("*.")
+    ? normalized.slice(2)
+    : normalized;
+
+  if (!VALID_DNS_HOSTNAME_REGEX.test(baseHost)) return false;
+  if (isIpLiteral(baseHost) || isPrivateOrLocalHostname(baseHost)) return false;
+  return true;
+}
+
+/**
+ * Extrae y valida el hostname público HTTPS de una URL externa.
+ * Retorna null si no usa HTTPS, si es localhost/IP privada o si no es un DNS válido.
+ */
+export function extractPublicHttpsHostname(
+  rawUrl: string | null | undefined
+): string | null {
+  if (!rawUrl || typeof rawUrl !== "string") return null;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== "https:") return null;
+    const host = parsed.hostname.toLowerCase();
+    if (!VALID_DNS_HOSTNAME_REGEX.test(host)) return null;
+    if (isIpLiteral(host) || isPrivateOrLocalHostname(host)) return null;
+    return host;
+  } catch {
+    return null;
+  }
+}
+
 function matchesAllowlist(host: string, allowlist: string[]): boolean {
   return allowlist.some((pattern) => {
     if (pattern.startsWith("*.")) {
@@ -100,28 +150,24 @@ export function isAllowedPowerBiUrl(rawUrl: string): boolean {
 }
 
 /**
- * Valida URLs de aplicaciones HTML externas (HTTPS + allowlist explícita).
- * Configurar ALLOWED_HTML_APP_HOSTS / NEXT_PUBLIC_ALLOWED_HTML_HOSTS en Render/.env.
+ * Valida URLs de aplicaciones HTML externas (HTTPS + allowlist de env vars y/o BD).
  */
-export function isAllowedHtmlAppUrl(rawUrl: string): boolean {
-  try {
-    const parsed = new URL(rawUrl);
-    if (parsed.protocol !== "https:") return false;
+export function isAllowedHtmlAppUrl(
+  rawUrl: string,
+  extraAllowedHosts: string[] = []
+): boolean {
+  const host = extractPublicHttpsHostname(rawUrl);
+  if (!host) return false;
 
-    const host = parsed.hostname.toLowerCase();
-    if (isPrivateOrLocalHostname(host)) return false;
+  const allowlist = [
+    ...parseHostList(process.env.ALLOWED_HTML_APP_HOSTS),
+    ...parseHostList(process.env.NEXT_PUBLIC_ALLOWED_HTML_HOSTS),
+    ...parseHostList(process.env.NEXT_PUBLIC_EXTRA_FRAME_HOSTS),
+    ...extraAllowedHosts.map((h) => h.trim().toLowerCase()).filter(Boolean),
+  ];
 
-    const allowlist = [
-      ...parseHostList(process.env.ALLOWED_HTML_APP_HOSTS),
-      ...parseHostList(process.env.NEXT_PUBLIC_ALLOWED_HTML_HOSTS),
-      ...parseHostList(process.env.NEXT_PUBLIC_EXTRA_FRAME_HOSTS),
-    ];
-
-    if (allowlist.length === 0) return false;
-    return matchesAllowlist(host, allowlist);
-  } catch {
-    return false;
-  }
+  if (allowlist.length === 0) return false;
+  return matchesAllowlist(host, allowlist);
 }
 
 export const PDF_STORAGE_BUCKET = "corporate-documents";
@@ -144,26 +190,23 @@ export function isSafeDocumentStoragePath(
 /**
  * Valida URLs de documentos PDF corporativos (HTTPS + Supabase Storage o allowlist).
  */
-export function isAllowedDocumentUrl(rawUrl: string): boolean {
-  try {
-    const parsed = new URL(rawUrl);
-    if (parsed.protocol !== "https:") return false;
+export function isAllowedDocumentUrl(
+  rawUrl: string,
+  extraAllowedHosts: string[] = []
+): boolean {
+  const host = extractPublicHttpsHostname(rawUrl);
+  if (!host) return false;
 
-    const host = parsed.hostname.toLowerCase();
-    if (isPrivateOrLocalHostname(host)) return false;
+  // Permitir Supabase Storage del proyecto y dominios explícitamente autorizados
+  if (host.endsWith(".supabase.co")) return true;
 
-    // Permitir Supabase Storage del proyecto y dominios explícitamente autorizados
-    if (host.endsWith(".supabase.co")) return true;
-
-    const allowlist = [
-      ...parseHostList(process.env.ALLOWED_DOCUMENT_HOSTS),
-      ...parseHostList(process.env.NEXT_PUBLIC_ALLOWED_DOCUMENT_HOSTS),
-      ...parseHostList(process.env.NEXT_PUBLIC_EXTRA_FRAME_HOSTS),
-    ];
-    return matchesAllowlist(host, allowlist);
-  } catch {
-    return false;
-  }
+  const allowlist = [
+    ...parseHostList(process.env.ALLOWED_DOCUMENT_HOSTS),
+    ...parseHostList(process.env.NEXT_PUBLIC_ALLOWED_DOCUMENT_HOSTS),
+    ...parseHostList(process.env.NEXT_PUBLIC_EXTRA_FRAME_HOSTS),
+    ...extraAllowedHosts.map((h) => h.trim().toLowerCase()).filter(Boolean),
+  ];
+  return matchesAllowlist(host, allowlist);
 }
 
 /**
