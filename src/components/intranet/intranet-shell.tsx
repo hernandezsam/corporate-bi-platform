@@ -156,19 +156,14 @@ export function IntranetShell({
                 const Icon = getIconByName(mod.icon);
                 const href = `/intranet/modulos/${mod.slug}`;
                 const active = pathname === href;
-                return (
-                  <Link
-                    key={mod.id}
-                    href={href}
-                    onClick={() => setSidebarOpen(false)}
-                    title={`${mod.name} · ${MODULE_TYPE_LABELS[mod.module_type]}`}
-                    className={cn(
-                      "flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs font-medium transition-colors",
-                      active
-                        ? "border border-[#D99A55]/45 bg-[#D99A55]/15 text-[#F6D3A5]"
-                        : "text-slate-400 hover:bg-white/5 hover:text-white"
-                    )}
-                  >
+                const className = cn(
+                  "flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs font-medium transition-colors",
+                  active
+                    ? "border border-[#D99A55]/45 bg-[#D99A55]/15 text-[#F6D3A5]"
+                    : "text-slate-400 hover:bg-white/5 hover:text-white"
+                );
+                const inner = (
+                  <>
                     <span className="flex min-w-0 items-center gap-2.5">
                       <Icon className="h-3.5 w-3.5 shrink-0" />
                       <span className="truncate">{mod.name}</span>
@@ -185,6 +180,30 @@ export function IntranetShell({
                         {mod.module_type}
                       </span>
                     )}
+                  </>
+                );
+                if (mod.module_type === "HTML") {
+                  return (
+                    <a
+                      key={mod.id}
+                      href={href}
+                      onClick={() => setSidebarOpen(false)}
+                      title={`${mod.name} · ${MODULE_TYPE_LABELS[mod.module_type]}`}
+                      className={className}
+                    >
+                      {inner}
+                    </a>
+                  );
+                }
+                return (
+                  <Link
+                    key={mod.id}
+                    href={href}
+                    onClick={() => setSidebarOpen(false)}
+                    title={`${mod.name} · ${MODULE_TYPE_LABELS[mod.module_type]}`}
+                    className={className}
+                  >
+                    {inner}
                   </Link>
                 );
               })}

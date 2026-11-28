@@ -97,8 +97,7 @@ export function ModuleDetailEditor({
 }: ModuleDetailEditorProps) {
   const router = useRouter();
   const [mod, setMod] = useState<CorporateModule>(initialModule);
-  const [allowedHosts, setAllowedHosts] =
-    useState<AllowedModuleHost[]>(initialAllowedHosts);
+  const allowedHosts = initialAllowedHosts;
   const [showPreview, setShowPreview] = useState(false);
 
   const [form, setForm] = useState({
@@ -222,17 +221,13 @@ export function ModuleDetailEditor({
 
       setMod(data.module);
       if (data.authorized_host) {
-        const newHost = data.authorized_host as AllowedModuleHost;
-        setAllowedHosts((prev) => [
-          newHost,
-          ...prev.filter((h) => h.id !== newHost.id),
-        ]);
+        // Recargar documento para que el navegador reciba la nueva cabecera CSP frame-src
+        window.location.reload();
+        return;
       }
       setFeedback({
         type: "success",
-        text: data.authorized_host
-          ? `Cambios guardados y dominio "${data.authorized_host.hostname}" autorizado automáticamente.`
-          : "Cambios del módulo guardados correctamente.",
+        text: "Cambios del módulo guardados correctamente.",
       });
       router.refresh();
     } catch {

@@ -112,12 +112,10 @@ export async function updateSession(request: NextRequest) {
     }
   }
 
-  // Inyectar dominios dinámicos autorizados en frame-src para visores de intranet y preview admin
+  // Inyectar dominios dinámicos autorizados en frame-src para toda la intranet y admin
+  // (en navegaciones SPA de Next.js el navegador conserva la CSP del documento inicial)
   let dynamicHosts: string[] = [];
-  if (
-    pathname.startsWith("/intranet/modulos") ||
-    pathname.startsWith("/admin/modulos")
-  ) {
+  if (isProtectedIntranet || isAdminRoute) {
     const { data: hostRows } = await supabase
       .from("allowed_module_hosts")
       .select("hostname")

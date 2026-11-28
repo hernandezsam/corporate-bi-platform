@@ -399,10 +399,17 @@ export function DashboardWorkspace({
                       size="sm"
                       className="w-full bg-[#0D1B2A] text-white hover:bg-[#159F91]"
                     >
-                      <Link href={`/intranet/modulos/${mod.slug}`}>
-                        Abrir módulo
-                        <ArrowUpRight className="h-4 w-4" />
-                      </Link>
+                      {mod.module_type === "HTML" ? (
+                        <a href={`/intranet/modulos/${mod.slug}`}>
+                          Abrir módulo
+                          <ArrowUpRight className="h-4 w-4" />
+                        </a>
+                      ) : (
+                        <Link href={`/intranet/modulos/${mod.slug}`}>
+                          Abrir módulo
+                          <ArrowUpRight className="h-4 w-4" />
+                        </Link>
+                      )}
                     </Button>
                   </div>
                 </CardContent>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
   AlertCircle,
@@ -36,7 +36,6 @@ const URL_ERROR_MESSAGES: Record<string, string> = {
 };
 
 export function LoginForm({ supabaseConfigured }: LoginFormProps) {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const nextPath = searchParams.get("next") || "/intranet/dashboard";
   const urlErrorCode = searchParams.get("error");
@@ -104,8 +103,8 @@ export function LoginForm({ supabaseConfigured }: LoginFormProps) {
       }
 
       const safeNext = sanitizeInternalPath(nextPath, "/intranet/dashboard");
-      router.push(safeNext);
-      router.refresh();
+      // Navegación completa para que el navegador reciba la CSP dinámica autenticada
+      window.location.assign(safeNext);
     } catch {
       setError("Ocurrió un error inesperado al iniciar sesión.");
     } finally {

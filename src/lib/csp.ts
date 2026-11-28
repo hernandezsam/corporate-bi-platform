@@ -47,7 +47,7 @@ export function buildCspHeader(dynamicHosts: string[] = []): string {
     "img-src 'self' data: https:",
     "font-src 'self' data:",
     "connect-src 'self' https://*.supabase.co wss://*.supabase.co",
-    `frame-src 'self' https://app.powerbi.com https://*.powerbi.com https://*.analysis.windows.net https://*.fabric.microsoft.com https://*.supabase.co ${extraOrigins}`.trim(),
+    `frame-src 'self' https://app.powerbi.com https://*.powerbi.com https://*.analysis.windows.net https://*.fabric.microsoft.com https://*.supabase.co https://www.appsheet.com https://*.appsheet.com ${extraOrigins}`.trim(),
     "frame-ancestors 'self'",
     "base-uri 'self'",
     "form-action 'self'",

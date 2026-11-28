@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { ExternalLink, X } from "lucide-react";
 import type { CorporateModule } from "@/types/modules";
 import {
   isAllowedHtmlAppUrl,
@@ -34,7 +35,19 @@ export function HTMLViewer({
   allowedHosts = [],
 }: HTMLViewerProps) {
   const [loading, setLoading] = useState(true);
+  const [slowHint, setSlowHint] = useState(false);
   const url = module.source_url || "";
+
+  // Nunca bloquear indefinidamente con el overlay de carga si el iframe tarda o el servidor remoto rechaza framing
+  useEffect(() => {
+    setLoading(true);
+    setSlowHint(false);
+    const timer = window.setTimeout(() => {
+      setLoading(false);
+      setSlowHint(true);
+    }, 6500);
+    return () => window.clearTimeout(timer);
+  }, [url, reloadKey]);
 
   if (!url || !isAllowedHtmlAppUrl(url, allowedHosts)) {
     return (
@@ -94,6 +107,35 @@ export function HTMLViewer({
           />
         </div>
       )}
+
+      {slowHint && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D99A55]/40 bg-[#FDF6EC] px-3 py-1.5 text-xs text-slate-700">
+          <span>
+            ¿La aplicación externa no se muestra correctamente? Puede abrirla
+            directamente en una nueva pestaña.
+          </span>
+          <div className="flex items-center gap-2">
+            <a
+              href={url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 font-semibold text-[#0D1B2A] underline hover:text-[#159F91]"
+            >
+              Abrir en pestaña
+              <ExternalLink className="h-3 w-3" />
+            </a>
+            <button
+              type="button"
+              onClick={() => setSlowHint(false)}
+              className="rounded p-0.5 text-slate-400 hover:bg-black/5 hover:text-slate-700"
+              aria-label="Cerrar aviso"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
       <iframe
         key={reloadKey}
         title={module.name}
@@ -103,7 +145,10 @@ export function HTMLViewer({
         referrerPolicy={
           isAppSheet ? "strict-origin-when-cross-origin" : "no-referrer"
         }
-        onLoad={() => setLoading(false)}
+        onLoad={() => {
+          setLoading(false);
+          setSlowHint(false);
+        }}
         className={cn(
           "w-full border-0",
           isFullscreen ? "h-screen" : "h-[calc(100vh-6.25rem)] min-h-[580px]"
