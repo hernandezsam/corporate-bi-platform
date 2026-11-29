@@ -265,7 +265,7 @@ export function UserGuideView({
   return (
     <div className="mx-auto max-w-6xl space-y-5">
       {/* Encabezado */}
-      <div className="rounded-xl border border-slate-200 bg-gradient-to-r from-[#0D1B2A] via-[#13293F] to-[#0F4C54] p-5 text-white shadow-sm">
+      <div className="rounded-xl border border-slate-800 bg-[#0D1B2A] bg-gradient-to-r from-[#0D1B2A] via-[#13293F] to-[#0F4C54] p-5 text-white shadow-sm">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="max-w-2xl space-y-1.5">
             <div className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-medium text-[#7FE7DA]">
