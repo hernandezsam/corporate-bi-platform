@@ -7,11 +7,13 @@ import {
   ArrowLeft,
   BarChart3,
   Bell,
+  BookOpen,
   BriefcaseBusiness,
   Building2,
   CalendarDays,
   CheckSquare,
   FileBarChart,
+  HelpCircle,
   Loader2,
   Menu,
   Search,
@@ -62,6 +64,7 @@ const NAV_ITEMS: Array<{
   { id: "tasks", label: "Tareas", icon: CheckSquare },
   { id: "reports", label: "Reportes", icon: FileBarChart },
   { id: "settings", label: "Configuración", icon: Settings },
+  { id: "guide", label: "Manual de uso", icon: BookOpen },
 ];
 
 export function CrmShell({
@@ -394,6 +397,22 @@ export function CrmShell({
                 </div>
               )}
             </div>
+
+            {/* Acceso rápido al Manual de Usuario */}
+            <button
+              type="button"
+              onClick={() => onSelectSection("guide")}
+              title="Abrir Manual de Usuario del CRM"
+              className={cn(
+                "inline-flex h-8 items-center gap-1.5 rounded-md border px-2 text-xs font-medium transition-colors",
+                activeSection === "guide"
+                  ? "border-[#159F91] bg-[#EBF7F5] text-[#0F7E73]"
+                  : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+              )}
+            >
+              <HelpCircle className="h-3.5 w-3.5 text-[#159F91]" />
+              <span className="hidden sm:inline">Manual</span>
+            </button>
 
             {/* Alertas rápidas */}
             <button

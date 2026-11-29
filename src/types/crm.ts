@@ -8,7 +8,8 @@ export type CrmSectionId =
   | "activities"
   | "tasks"
   | "reports"
-  | "settings";
+  | "settings"
+  | "guide";
 
 export type CrmCurrency = "CLP" | "UF" | "USD";
 export type CrmPriority = "baja" | "media" | "alta" | "urgente";

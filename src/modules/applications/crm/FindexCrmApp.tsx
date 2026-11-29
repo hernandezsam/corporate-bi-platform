@@ -15,6 +15,7 @@ import { ActivitiesView } from "@/modules/applications/crm/views/ActivitiesView"
 import { TasksView } from "@/modules/applications/crm/views/TasksView";
 import { ReportsView } from "@/modules/applications/crm/views/ReportsView";
 import { SettingsView } from "@/modules/applications/crm/views/SettingsView";
+import { UserGuideView } from "@/modules/applications/crm/views/UserGuideView";
 import { Button } from "@/components/ui/button";
 
 export default function FindexCrmApp({ module }: RegisteredModuleProps) {
@@ -166,6 +167,12 @@ export default function FindexCrmApp({ module }: RegisteredModuleProps) {
         <SettingsView
           bootstrap={bootstrap}
           onRefreshBootstrap={fetchBootstrap}
+        />
+      )}
+      {activeSection === "guide" && (
+        <UserGuideView
+          bootstrap={bootstrap}
+          onNavigateSection={handleSelectSection}
         />
       )}
     </CrmShell>
