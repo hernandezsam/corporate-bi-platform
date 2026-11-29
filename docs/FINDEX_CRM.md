@@ -96,9 +96,20 @@ Todas las tablas `crm_*` tienen `ENABLE ROW LEVEL SECURITY` y políticas explíc
 
 ### 3.4 Seguridad de APIs y Exportaciones
 - Cada Route Handler bajo `/api/crm/**` invoca `verifyCrmApiRequest(request)` (en mutaciones verifica cabecera `Origin` contra CSRF).
-- Endpoints de configuración (`/api/crm/config`) exigen `{ requireAdmin: true }`.
+- Endpoints de configuración (`/api/crm/config`) exigen `{ requireOrgAdmin: true }` (`ADMIN` global u `ORG_ADMIN` operando solo sobre su propia `organization_id`).
 - Exportaciones CSV y Excel (`src/lib/crm/export.ts`) utilizan `exceljs` y neutralizan inyección de fórmulas (`=`, `+`, `-`, `@`, `\t`, `\r`).
-- Ninguna política RLS de `public.profiles` fue relajada; los responsables asignables se resuelven del lado del servidor mediante `src/services/crm-users.service.ts` únicamente después de validar acceso CRM.
+- Ninguna política RLS de `public.profiles` fue relajada; los responsables asignables se resuelven del lado del servidor mediante `src/services/crm-users.service.ts` filtrando estrictamente por `organization_id`.
+
+### 3.5 Arquitectura Multi-Empresa (Multi-Tenant)
+- **Tablas corporativas**: `public.organizations`, `public.organization_modules` y columna `organization_id` en `public.profiles` y en las **18 tablas `crm_*`**.
+- **Roles soportados**:
+  - `ADMIN`: superadministrador global de Findex; administra `/admin/empresas` y cuenta con un **Selector de Empresa** en la barra superior del CRM (cookie `httpOnly` `crm_active_org_id` vía `POST /api/crm/organization`).
+  - `ORG_ADMIN`: administrador de su propia empresa cliente; supervisa el CRM y edita etapas/catálogos/visibilidad **solo de su organización**, sin acceso al `/admin` global de Findex.
+  - `USER`: opera estrictamente dentro de su `organization_id`.
+- **Migraciones**:
+  - `supabase/migrations/20261129_multitenant_organizations_up.sql` (esquema completo).
+  - `supabase/migrations/20261129_multitenant_constraints_and_seed_up.sql` (constraints únicos por empresa, rol `ORG_ADMIN` y trigger de seed automático de catálogos CRM al crear nuevas empresas — ejecutar una vez en Supabase SQL Editor).
+  - Tag de rollback previo a multi-empresa: `pre-multitenant`.
 
 ---
 

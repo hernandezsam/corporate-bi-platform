@@ -176,17 +176,17 @@ const GUIDE_TOPICS: GuideTopic[] = [
   {
     id: "settings",
     section: "settings",
-    title: "10. Configuración (Solo Administradores)",
-    subtitle: "Personaliza etapas, catálogos y visibilidad del equipo",
+    title: "10. Configuración (Administradores de Empresa)",
+    subtitle: "Personaliza etapas, catálogos y visibilidad de tu empresa",
     icon: Settings,
     accent: "#0D1B2A",
     adminOnly: true,
     steps: [
-      "En «Parámetros generales» define si los usuarios normales ven solo su cartera («own») o la cartera compartida («all»), además de valores referenciales de UF y USD.",
-      "Personaliza las etapas del Kanban, orígenes de prospectos, tipos de actividad, productos/servicios Findex y catálogos de industrias o motivos de pérdida.",
-      "Para dar acceso al CRM a un nuevo miembro del equipo, asígnale el módulo «Findex CRM» desde Administración → Usuarios de la intranet.",
+      "Disponible para administradores de tu empresa (rol ORG_ADMIN) y administradores globales de Findex (ADMIN).",
+      "En «Parámetros generales» define si los ejecutivos de tu empresa ven solo su cartera («own») o la cartera compartida de tu empresa («all»), además de valores referenciales de UF y USD.",
+      "Personaliza etapas del Kanban, orígenes, tipos de actividad, productos/servicios y catálogos propios de tu organización.",
     ],
-    tip: "No es necesario crear cuentas nuevas: el CRM usa los mismos usuarios y contraseñas de la intranet Findex.",
+    tip: "Cada empresa tiene su propio espacio CRM 100% aislado: ninguna otra organización puede ver tus clientes, archivos ni configuraciones.",
   },
 ];
 
@@ -247,7 +247,7 @@ export function UserGuideView({
   onNavigateSection,
 }: UserGuideViewProps) {
   const [search, setSearch] = useState("");
-  const isAdmin = bootstrap.currentUser.role === "ADMIN";
+  const isAdmin = bootstrap.canManageSettings;
 
   const filteredTopics = useMemo(() => {
     const term = search.trim().toLowerCase();

@@ -15,9 +15,11 @@ export async function GET() {
     const [
       { data: profiles, error: pErr },
       { data: assignments, error: aErr },
+      { data: orgs },
     ] = await Promise.all([
       admin.from("profiles").select("*").order("created_at", { ascending: false }),
       admin.from("user_modules").select("user_id, module_id"),
+      admin.from("organizations").select("id, name"),
     ]);
 
     if (pErr || aErr) {
@@ -27,6 +29,7 @@ export async function GET() {
       );
     }
 
+    const orgMap = new Map((orgs ?? []).map((o) => [o.id, o.name]));
     const map = new Map<string, string[]>();
     for (const row of assignments ?? []) {
       const list = map.get(row.user_id) ?? [];
@@ -38,6 +41,7 @@ export async function GET() {
       const ids = map.get(p.id) ?? [];
       return {
         ...p,
+        organization_name: orgMap.get(p.organization_id) ?? "Findex",
         assigned_module_ids: ids,
         assigned_modules_count: ids.length,
         assigned_report_ids: ids,
@@ -69,11 +73,45 @@ export async function POST(request: Request) {
       );
     }
 
-    const { full_name, email, password, role, active, report_ids, module_ids } =
-      parsed.data;
+    const {
+      full_name,
+      email,
+      password,
+      role,
+      organization_id,
+      active,
+      report_ids,
+      module_ids,
+    } = parsed.data;
     const initialModuleIds =
       module_ids && module_ids.length > 0 ? module_ids : report_ids;
     const admin = createAdminSupabaseClient();
+
+    // Resolver organización destino (default: Findex)
+    let resolvedOrgId = organization_id;
+    let resolvedOrgName = "Findex";
+    if (resolvedOrgId) {
+      const { data: org } = await admin
+        .from("organizations")
+        .select("id, name")
+        .eq("id", resolvedOrgId)
+        .maybeSingle();
+      if (!org) {
+        return NextResponse.json(
+          { error: "La empresa seleccionada no existe." },
+          { status: 400 }
+        );
+      }
+      resolvedOrgName = org.name;
+    } else {
+      const { data: defaultOrg } = await admin
+        .from("organizations")
+        .select("id, name")
+        .eq("slug", "findex")
+        .maybeSingle();
+      resolvedOrgId = defaultOrg?.id;
+      resolvedOrgName = defaultOrg?.name ?? "Findex";
+    }
 
     // 1. Crear usuario en Supabase Auth mediante API administrativa segura
     const { data: created, error: createError } =
@@ -94,7 +132,7 @@ export async function POST(request: Request) {
 
     const userId = created.user.id;
 
-    // 2. Actualizar/asegurar registro en public.profiles con rol y estado reales
+    // 2. Actualizar/asegurar registro en public.profiles con rol, empresa y estado reales
     const { data: profile, error: profileError } = await admin
       .from("profiles")
       .upsert(
@@ -103,6 +141,7 @@ export async function POST(request: Request) {
           full_name,
           email: email.toLowerCase(),
           role,
+          organization_id: resolvedOrgId,
           active,
         },
         { onConflict: "id" }
@@ -113,9 +152,16 @@ export async function POST(request: Request) {
     if (profileError) {
       // Rollback del usuario en Auth si falla la tabla profiles
       await admin.auth.admin.deleteUser(userId);
+      const isRoleConstraint =
+        profileError.message?.includes("profiles_role_check") &&
+        role === "ORG_ADMIN";
       return NextResponse.json(
-        { error: "No fue posible registrar el perfil del usuario." },
-        { status: 500 }
+        {
+          error: isRoleConstraint
+            ? "Ejecute primero el script SQL 20261129_multitenant_constraints_and_seed_up.sql en Supabase para habilitar el rol ORG_ADMIN."
+            : "No fue posible registrar el perfil del usuario.",
+        },
+        { status: isRoleConstraint ? 400 : 500 }
       );
     }
 
@@ -140,6 +186,7 @@ export async function POST(request: Request) {
       metadata: {
         email,
         role,
+        organization_id: resolvedOrgId,
         active,
         modules_count: initialModuleIds.length,
       },
@@ -149,6 +196,7 @@ export async function POST(request: Request) {
       {
         user: {
           ...profile,
+          organization_name: resolvedOrgName,
           assigned_module_ids: initialModuleIds,
           assigned_modules_count: initialModuleIds.length,
           assigned_report_ids: initialModuleIds,

@@ -16,8 +16,8 @@ interface RouteContext {
 /**
  * Ficha 360° completa de una empresa en una sola llamada paralela optimizada.
  */
-export async function GET(_request: Request, context: RouteContext) {
-  const auth = await verifyCrmApiRequest();
+export async function GET(request: Request, context: RouteContext) {
+  const auth = await verifyCrmApiRequest(request);
   if (!auth.ok) {
     return NextResponse.json({ error: auth.message }, { status: auth.status });
   }
@@ -27,11 +27,13 @@ export async function GET(_request: Request, context: RouteContext) {
     return NextResponse.json({ error: "ID de empresa inválido." }, { status: 400 });
   }
 
+  const orgId = auth.session.activeOrgId;
   const supabase = await createServerSupabaseClient();
   const { data: company } = await supabase
     .from("crm_companies")
     .select("*")
     .eq("id", id)
+    .eq("organization_id", orgId)
     .maybeSingle();
 
   if (!company) {
@@ -52,46 +54,53 @@ export async function GET(_request: Request, context: RouteContext) {
     { data: notes },
     { data: attachments },
   ] = await Promise.all([
-    supabase.from("crm_settings").select("key, value"),
-    supabase.from("crm_pipeline_stages").select("id, name, is_won, is_lost"),
+    supabase.from("crm_settings").select("key, value").eq("organization_id", orgId),
+    supabase.from("crm_pipeline_stages").select("id, name, is_won, is_lost").eq("organization_id", orgId),
     supabase
       .from("crm_contacts")
       .select("*")
+      .eq("organization_id", orgId)
       .eq("company_id", id)
       .is("archived_at", null)
       .order("first_name", { ascending: true }),
     supabase
       .from("crm_opportunities")
       .select("*")
+      .eq("organization_id", orgId)
       .eq("company_id", id)
       .is("archived_at", null)
       .order("updated_at", { ascending: false }),
     supabase
       .from("crm_activities")
       .select("*")
+      .eq("organization_id", orgId)
       .eq("company_id", id)
       .order("activity_date", { ascending: false })
       .limit(100),
     supabase
       .from("crm_tasks")
       .select("*")
+      .eq("organization_id", orgId)
       .eq("company_id", id)
       .order("due_date", { ascending: true }),
     supabase
       .from("crm_events")
       .select("*")
+      .eq("organization_id", orgId)
       .eq("company_id", id)
       .order("start_at", { ascending: false })
       .limit(50),
     supabase
       .from("crm_notes")
       .select("*")
+      .eq("organization_id", orgId)
       .eq("company_id", id)
       .order("is_pinned", { ascending: false })
       .order("created_at", { ascending: false }),
     supabase
       .from("crm_attachments")
       .select("*")
+      .eq("organization_id", orgId)
       .eq("company_id", id)
       .order("created_at", { ascending: false }),
   ]);
@@ -225,11 +234,13 @@ export async function PATCH(request: Request, context: RouteContext) {
       updatePayload.rut_normalized = norm;
     }
 
+    const orgId = auth.session.activeOrgId;
     const supabase = await createServerSupabaseClient();
     const { data, error } = await supabase
       .from("crm_companies")
       .update(updatePayload)
       .eq("id", id)
+      .eq("organization_id", orgId)
       .select("*")
       .single();
 
@@ -245,6 +256,7 @@ export async function PATCH(request: Request, context: RouteContext) {
     }
 
     await logCrmAudit({
+      organizationId: orgId,
       actorId: auth.session.userId,
       actorEmail: auth.session.profile.email,
       entityType: "company",
@@ -271,11 +283,16 @@ export async function DELETE(request: Request, context: RouteContext) {
   }
 
   const { searchParams } = new URL(request.url);
-  const hard = searchParams.get("hard") === "1" && auth.session.isAdmin;
+  const hard = searchParams.get("hard") === "1" && auth.session.isOrgAdmin;
+  const orgId = auth.session.activeOrgId;
   const supabase = await createServerSupabaseClient();
 
   if (hard) {
-    const { error } = await supabase.from("crm_companies").delete().eq("id", id);
+    const { error } = await supabase
+      .from("crm_companies")
+      .delete()
+      .eq("id", id)
+      .eq("organization_id", orgId);
     if (error) {
       return NextResponse.json(
         { error: "No fue posible eliminar la empresa." },
@@ -290,7 +307,8 @@ export async function DELETE(request: Request, context: RouteContext) {
         archived_at: new Date().toISOString(),
         updated_by: auth.session.userId,
       })
-      .eq("id", id);
+      .eq("id", id)
+      .eq("organization_id", orgId);
     if (error) {
       return NextResponse.json(
         { error: "No fue posible archivar la empresa." },
@@ -300,6 +318,7 @@ export async function DELETE(request: Request, context: RouteContext) {
   }
 
   await logCrmAudit({
+    organizationId: orgId,
     actorId: auth.session.userId,
     actorEmail: auth.session.profile.email,
     entityType: "company",

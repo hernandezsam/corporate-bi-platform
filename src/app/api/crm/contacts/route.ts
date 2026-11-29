@@ -4,7 +4,7 @@ import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { crmContactSchema } from "@/lib/crm/validators";
 
 export async function GET(request: Request) {
-  const auth = await verifyCrmApiRequest();
+  const auth = await verifyCrmApiRequest(request);
   if (!auth.ok) {
     return NextResponse.json({ error: auth.message }, { status: auth.status });
   }
@@ -21,6 +21,7 @@ export async function GET(request: Request) {
   let query = supabase
     .from("crm_contacts")
     .select("*, crm_companies(legal_name)", { count: "exact" })
+    .eq("organization_id", auth.session.activeOrgId)
     .is("archived_at", null);
 
   if (companyId !== "ALL") query = query.eq("company_id", companyId);
@@ -75,11 +76,13 @@ export async function POST(request: Request) {
       );
     }
 
+    const orgId = auth.session.activeOrgId;
     const supabase = await createServerSupabaseClient();
     const { data, error } = await supabase
       .from("crm_contacts")
       .insert({
         ...parsed.data,
+        organization_id: orgId,
         assigned_to: parsed.data.assigned_to || auth.session.userId,
         created_by: auth.session.userId,
         updated_by: auth.session.userId,
@@ -95,6 +98,7 @@ export async function POST(request: Request) {
     }
 
     await logCrmAudit({
+      organizationId: orgId,
       actorId: auth.session.userId,
       actorEmail: auth.session.profile.email,
       entityType: "contact",

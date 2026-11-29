@@ -29,6 +29,7 @@ export default function FindexCrmApp({ module }: RegisteredModuleProps) {
   const [selectedCompanyId, setSelectedCompanyId] = useState<string | null>(
     null
   );
+  const [switchingOrg, setSwitchingOrg] = useState(false);
 
   const fetchBootstrap = useCallback(async () => {
     try {
@@ -46,6 +47,26 @@ export default function FindexCrmApp({ module }: RegisteredModuleProps) {
       setLoading(false);
     }
   }, []);
+
+  const handleSwitchOrganization = useCallback(
+    async (orgId: string) => {
+      setSwitchingOrg(true);
+      try {
+        const res = await fetch("/api/crm/organization", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ organization_id: orgId }),
+        });
+        if (res.ok) {
+          setSelectedCompanyId(null);
+          await fetchBootstrap();
+        }
+      } finally {
+        setSwitchingOrg(false);
+      }
+    },
+    [fetchBootstrap]
+  );
 
   useEffect(() => {
     fetchBootstrap();
@@ -104,77 +125,83 @@ export default function FindexCrmApp({ module }: RegisteredModuleProps) {
     );
   }
 
+  const orgKey = bootstrap.activeOrganization.id;
+
   return (
     <CrmShell
       bootstrap={bootstrap}
       activeSection={activeSection}
       onSelectSection={handleSelectSection}
       onOpenCompany360={handleOpenCompany360}
+      onSwitchOrganization={handleSwitchOrganization}
+      switchingOrg={switchingOrg}
     >
-      {activeSection === "dashboard" && (
-        <DashboardView
-          bootstrap={bootstrap}
-          onNavigateSection={handleSelectSection}
-        />
-      )}
-      {activeSection === "companies" && (
-        <CompaniesView
-          bootstrap={bootstrap}
-          initialSelectedCompanyId={selectedCompanyId}
-          onClearInitialCompany={() => setSelectedCompanyId(null)}
-        />
-      )}
-      {activeSection === "contacts" && (
-        <ContactsView
-          bootstrap={bootstrap}
-          onOpenCompany360={handleOpenCompany360}
-        />
-      )}
-      {activeSection === "leads" && (
-        <LeadsView
-          bootstrap={bootstrap}
-          onOpenCompany360={handleOpenCompany360}
-        />
-      )}
-      {activeSection === "opportunities" && (
-        <OpportunitiesView
-          bootstrap={bootstrap}
-          onOpenCompany360={handleOpenCompany360}
-        />
-      )}
-      {activeSection === "calendar" && (
-        <CalendarView
-          bootstrap={bootstrap}
-          onOpenCompany360={handleOpenCompany360}
-          onAlertsChanged={fetchBootstrap}
-        />
-      )}
-      {activeSection === "activities" && (
-        <ActivitiesView
-          bootstrap={bootstrap}
-          onOpenCompany360={handleOpenCompany360}
-        />
-      )}
-      {activeSection === "tasks" && (
-        <TasksView
-          bootstrap={bootstrap}
-          onOpenCompany360={handleOpenCompany360}
-          onAlertsChanged={fetchBootstrap}
-        />
-      )}
-      {activeSection === "reports" && <ReportsView bootstrap={bootstrap} />}
-      {activeSection === "settings" && (
-        <SettingsView
-          bootstrap={bootstrap}
-          onRefreshBootstrap={fetchBootstrap}
-        />
-      )}
-      {activeSection === "guide" && (
-        <UserGuideView
-          bootstrap={bootstrap}
-          onNavigateSection={handleSelectSection}
-        />
-      )}
+      <div key={orgKey}>
+        {activeSection === "dashboard" && (
+          <DashboardView
+            bootstrap={bootstrap}
+            onNavigateSection={handleSelectSection}
+          />
+        )}
+        {activeSection === "companies" && (
+          <CompaniesView
+            bootstrap={bootstrap}
+            initialSelectedCompanyId={selectedCompanyId}
+            onClearInitialCompany={() => setSelectedCompanyId(null)}
+          />
+        )}
+        {activeSection === "contacts" && (
+          <ContactsView
+            bootstrap={bootstrap}
+            onOpenCompany360={handleOpenCompany360}
+          />
+        )}
+        {activeSection === "leads" && (
+          <LeadsView
+            bootstrap={bootstrap}
+            onOpenCompany360={handleOpenCompany360}
+          />
+        )}
+        {activeSection === "opportunities" && (
+          <OpportunitiesView
+            bootstrap={bootstrap}
+            onOpenCompany360={handleOpenCompany360}
+          />
+        )}
+        {activeSection === "calendar" && (
+          <CalendarView
+            bootstrap={bootstrap}
+            onOpenCompany360={handleOpenCompany360}
+            onAlertsChanged={fetchBootstrap}
+          />
+        )}
+        {activeSection === "activities" && (
+          <ActivitiesView
+            bootstrap={bootstrap}
+            onOpenCompany360={handleOpenCompany360}
+          />
+        )}
+        {activeSection === "tasks" && (
+          <TasksView
+            bootstrap={bootstrap}
+            onOpenCompany360={handleOpenCompany360}
+            onAlertsChanged={fetchBootstrap}
+          />
+        )}
+        {activeSection === "reports" && <ReportsView bootstrap={bootstrap} />}
+        {activeSection === "settings" && (
+          <SettingsView
+            bootstrap={bootstrap}
+            onRefreshBootstrap={fetchBootstrap}
+          />
+        )}
+        {activeSection === "guide" && (
+          <UserGuideView
+            bootstrap={bootstrap}
+            onNavigateSection={handleSelectSection}
+          />
+        )}
+      </div>
     </CrmShell>
   );
 }

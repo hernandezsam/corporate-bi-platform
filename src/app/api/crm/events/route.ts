@@ -4,7 +4,7 @@ import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { crmEventSchema } from "@/lib/crm/validators";
 
 export async function GET(request: Request) {
-  const auth = await verifyCrmApiRequest();
+  const auth = await verifyCrmApiRequest(request);
   if (!auth.ok) {
     return NextResponse.json({ error: auth.message }, { status: auth.status });
   }
@@ -16,12 +16,14 @@ export async function GET(request: Request) {
   const eventType = searchParams.get("type") || "ALL";
   const scope = searchParams.get("scope") || "general"; // personal | general
 
+  const orgId = auth.session.activeOrgId;
   const supabase = await createServerSupabaseClient();
   let query = supabase
     .from("crm_events")
     .select(
       "*, crm_event_attendees(*), crm_companies(legal_name), crm_contacts(first_name, last_name), crm_opportunities(title)"
-    );
+    )
+    .eq("organization_id", orgId);
 
   if (from) query = query.gte("end_at", from);
   if (to) query = query.lte("start_at", to);
@@ -33,6 +35,7 @@ export async function GET(request: Request) {
     supabase
       .from("crm_tasks")
       .select("id, title, priority, status, due_date, assigned_to, company_id, crm_companies(legal_name)")
+      .eq("organization_id", orgId)
       .not("due_date", "is", null)
       .in("status", ["pendiente", "en_progreso"])
       .order("due_date", { ascending: true })
@@ -128,12 +131,14 @@ export async function POST(request: Request) {
     }
 
     const { attendee_user_ids, ...eventData } = parsed.data;
+    const orgId = auth.session.activeOrgId;
     const supabase = await createServerSupabaseClient();
 
     const { data, error } = await supabase
       .from("crm_events")
       .insert({
         ...eventData,
+        organization_id: orgId,
         assigned_to: eventData.assigned_to || auth.session.userId,
         created_by: auth.session.userId,
         updated_by: auth.session.userId,
@@ -150,6 +155,7 @@ export async function POST(request: Request) {
 
     if (attendee_user_ids.length > 0) {
       const rows = Array.from(new Set(attendee_user_ids)).map((uid) => ({
+        organization_id: orgId,
         event_id: data.id,
         user_id: uid,
         response_status: uid === auth.session.userId ? "aceptado" : "pendiente",
@@ -158,6 +164,7 @@ export async function POST(request: Request) {
     }
 
     await logCrmAudit({
+      organizationId: orgId,
       actorId: auth.session.userId,
       actorEmail: auth.session.profile.email,
       entityType: "event",

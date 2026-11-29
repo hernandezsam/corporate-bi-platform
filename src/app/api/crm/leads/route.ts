@@ -5,7 +5,7 @@ import { crmLeadSchema } from "@/lib/crm/validators";
 import { formatChileanRut, normalizeChileanRut } from "@/lib/crm/rut";
 
 export async function GET(request: Request) {
-  const auth = await verifyCrmApiRequest();
+  const auth = await verifyCrmApiRequest(request);
   if (!auth.ok) {
     return NextResponse.json({ error: auth.message }, { status: auth.status });
   }
@@ -23,6 +23,7 @@ export async function GET(request: Request) {
   let query = supabase
     .from("crm_leads")
     .select("*", { count: "exact" })
+    .eq("organization_id", auth.session.activeOrgId)
     .is("archived_at", null);
 
   if (status !== "ALL") query = query.eq("status", status);
@@ -68,12 +69,14 @@ export async function POST(request: Request) {
       );
     }
 
+    const orgId = auth.session.activeOrgId;
     const rutNorm = normalizeChileanRut(parsed.data.rut);
     const supabase = await createServerSupabaseClient();
     const { data, error } = await supabase
       .from("crm_leads")
       .insert({
         ...parsed.data,
+        organization_id: orgId,
         rut: rutNorm ? formatChileanRut(rutNorm) : null,
         rut_normalized: rutNorm,
         assigned_to: parsed.data.assigned_to || auth.session.userId,
@@ -91,6 +94,7 @@ export async function POST(request: Request) {
     }
 
     await logCrmAudit({
+      organizationId: orgId,
       actorId: auth.session.userId,
       actorEmail: auth.session.profile.email,
       entityType: "lead",

@@ -15,12 +15,22 @@ export async function canUserAccessModule(
   if (!corporateModule.active) return false;
 
   const supabase = await createServerSupabaseClient();
-  const { data: assignment } = await supabase
-    .from("user_modules")
-    .select("id")
-    .eq("user_id", profile.id)
-    .eq("module_id", corporateModule.id)
-    .maybeSingle();
+  const [{ data: userLink }, { data: orgLink }] = await Promise.all([
+    supabase
+      .from("user_modules")
+      .select("id")
+      .eq("user_id", profile.id)
+      .eq("module_id", corporateModule.id)
+      .maybeSingle(),
+    profile.organization_id
+      ? supabase
+          .from("organization_modules")
+          .select("id")
+          .eq("organization_id", profile.organization_id)
+          .eq("module_id", corporateModule.id)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
+  ]);
 
-  return Boolean(assignment);
+  return Boolean(userLink || orgLink);
 }

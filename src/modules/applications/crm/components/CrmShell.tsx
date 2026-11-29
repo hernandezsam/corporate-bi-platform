@@ -46,6 +46,8 @@ interface CrmShellProps {
   activeSection: CrmSectionId;
   onSelectSection: (section: CrmSectionId) => void;
   onOpenCompany360: (companyId: string) => void;
+  onSwitchOrganization?: (orgId: string) => void;
+  switchingOrg?: boolean;
   children: React.ReactNode;
 }
 
@@ -72,6 +74,8 @@ export function CrmShell({
   activeSection,
   onSelectSection,
   onOpenCompany360,
+  onSwitchOrganization,
+  switchingOrg = false,
   children,
 }: CrmShellProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -260,14 +264,42 @@ export function CrmShell({
             <h2 className="text-sm font-semibold text-[#0D1B2A]">
               {currentNav?.label || "Findex CRM"}
             </h2>
+            {bootstrap.availableOrganizations &&
+            bootstrap.availableOrganizations.length > 0 &&
+            onSwitchOrganization ? (
+              <div className="flex items-center gap-1.5">
+                <Building2 className="hidden h-3.5 w-3.5 text-[#159F91] sm:inline" />
+                <select
+                  aria-label="Seleccionar empresa CRM"
+                  disabled={switchingOrg}
+                  value={bootstrap.activeOrganization.id}
+                  onChange={(e) => onSwitchOrganization(e.target.value)}
+                  className="h-7 max-w-[190px] rounded-md border border-[#159F91]/40 bg-[#EBF7F5] px-2 text-[11px] font-semibold text-[#0F7E73]"
+                >
+                  {bootstrap.availableOrganizations.map((org) => (
+                    <option key={org.id} value={org.id}>
+                      {org.name} {!org.active ? "(Suspendida)" : ""}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <Badge
+                variant="outline"
+                className="border-slate-200 bg-slate-50 text-[10px] font-semibold text-[#0D1B2A]"
+              >
+                <Building2 className="mr-1 h-3 w-3 text-[#159F91]" />
+                {bootstrap.activeOrganization.name}
+              </Badge>
+            )}
             <Badge
               variant="outline"
-              className="hidden border-[#159F91]/30 bg-[#EBF7F5] text-[10px] text-[#0F7E73] sm:inline-flex"
+              className="hidden border-[#159F91]/30 bg-[#EBF7F5] text-[10px] text-[#0F7E73] md:inline-flex"
             >
               {bootstrap.settings.visibility_scope === "all"
                 ? "Equipo completo"
-                : bootstrap.currentUser.role === "ADMIN"
-                  ? "Supervisión global"
+                : bootstrap.canManageSettings
+                  ? "Supervisión empresa"
                   : "Mis registros"}
             </Badge>
           </div>

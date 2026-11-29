@@ -46,7 +46,7 @@ export function SettingsView({
   bootstrap,
   onRefreshBootstrap,
 }: SettingsViewProps) {
-  const isAdmin = bootstrap.currentUser.role === "ADMIN";
+  const isAdmin = bootstrap.canManageSettings;
   const [activeTab, setActiveTab] = useState<SettingsTab>("general");
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{
@@ -179,9 +179,9 @@ export function SettingsView({
           Configuración reservada a Administradores
         </h3>
         <p className="mt-1.5 text-xs text-slate-600">
-          Solo los usuarios con rol <strong>ADMIN</strong> de la intranet Findex
-          pueden modificar etapas del pipeline, catálogos comerciales,
-          productos/servicios y políticas de visibilidad del equipo.
+          Solo los administradores de <strong>{bootstrap.activeOrganization.name}</strong>{" "}
+          (rol <strong>ORG_ADMIN</strong> o <strong>ADMIN</strong>) pueden modificar etapas del
+          pipeline, catálogos comerciales, productos/servicios y políticas de visibilidad.
         </p>
         <div className="mt-4 inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
           <span>
@@ -217,11 +217,11 @@ export function SettingsView({
           <Settings className="h-4 w-4 text-[#159F91]" />
           <div>
             <h3 className="text-sm font-bold text-[#0D1B2A]">
-              Configuración Administrativa del CRM
+              Configuración CRM — {bootstrap.activeOrganization.name}
             </h3>
             <p className="text-[11px] text-slate-500">
-              Administra etapas, catálogos, servicios y alcance de visibilidad
-              sin salir de la intranet.
+              Los cambios aplican únicamente a la empresa{" "}
+              <strong>{bootstrap.activeOrganization.name}</strong> y no afectan a otras organizaciones.
             </p>
           </div>
         </div>

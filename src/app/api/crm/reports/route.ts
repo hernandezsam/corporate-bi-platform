@@ -13,7 +13,7 @@ import type { CrmUserOption } from "@/types/crm";
 export const runtime = "nodejs";
 
 export async function GET(request: Request) {
-  const auth = await verifyCrmApiRequest();
+  const auth = await verifyCrmApiRequest(request);
   if (!auth.ok) {
     return NextResponse.json({ error: auth.message }, { status: auth.status });
   }
@@ -25,6 +25,7 @@ export async function GET(request: Request) {
   const dateFrom = searchParams.get("from") || "";
   const dateTo = searchParams.get("to") || "";
 
+  const orgId = auth.session.activeOrgId;
   const supabase = await createServerSupabaseClient();
   const currentUser: CrmUserOption = {
     id: auth.session.userId,
@@ -44,15 +45,15 @@ export async function GET(request: Request) {
     { data: activities },
     { data: tasks },
   ] = await Promise.all([
-    getCrmAssignableUsers(currentUser),
-    supabase.from("crm_settings").select("key, value"),
-    supabase.from("crm_pipeline_stages").select("*").order("sort_order"),
-    supabase.from("crm_lead_sources").select("id, name"),
-    supabase.from("crm_companies").select("*").is("archived_at", null),
-    supabase.from("crm_leads").select("*").is("archived_at", null),
-    supabase.from("crm_opportunities").select("*").is("archived_at", null),
-    supabase.from("crm_activities").select("*"),
-    supabase.from("crm_tasks").select("*"),
+    getCrmAssignableUsers(currentUser, orgId),
+    supabase.from("crm_settings").select("key, value").eq("organization_id", orgId),
+    supabase.from("crm_pipeline_stages").select("*").eq("organization_id", orgId).order("sort_order"),
+    supabase.from("crm_lead_sources").select("id, name").eq("organization_id", orgId),
+    supabase.from("crm_companies").select("*").eq("organization_id", orgId).is("archived_at", null),
+    supabase.from("crm_leads").select("*").eq("organization_id", orgId).is("archived_at", null),
+    supabase.from("crm_opportunities").select("*").eq("organization_id", orgId).is("archived_at", null),
+    supabase.from("crm_activities").select("*").eq("organization_id", orgId),
+    supabase.from("crm_tasks").select("*").eq("organization_id", orgId),
   ]);
 
   const settingsMap = new Map((settingsRows ?? []).map((s) => [s.key, s.value]));

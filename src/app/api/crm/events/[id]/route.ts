@@ -32,12 +32,14 @@ export async function PATCH(request: Request, context: RouteContext) {
     }
 
     const { attendee_user_ids, ...eventPatch } = parsed.data;
+    const orgId = auth.session.activeOrgId;
     const supabase = await createServerSupabaseClient();
 
     const { data, error } = await supabase
       .from("crm_events")
       .update({ ...eventPatch, updated_by: auth.session.userId })
       .eq("id", id)
+      .eq("organization_id", orgId)
       .select("*")
       .single();
 
@@ -49,9 +51,14 @@ export async function PATCH(request: Request, context: RouteContext) {
     }
 
     if (attendee_user_ids !== undefined) {
-      await supabase.from("crm_event_attendees").delete().eq("event_id", id);
+      await supabase
+        .from("crm_event_attendees")
+        .delete()
+        .eq("event_id", id)
+        .eq("organization_id", orgId);
       if (attendee_user_ids.length > 0) {
         const rows = Array.from(new Set(attendee_user_ids)).map((uid) => ({
+          organization_id: orgId,
           event_id: id,
           user_id: uid,
           response_status: "pendiente",
@@ -78,7 +85,11 @@ export async function DELETE(request: Request, context: RouteContext) {
   }
 
   const supabase = await createServerSupabaseClient();
-  const { error } = await supabase.from("crm_events").delete().eq("id", id);
+  const { error } = await supabase
+    .from("crm_events")
+    .delete()
+    .eq("id", id)
+    .eq("organization_id", auth.session.activeOrgId);
   if (error) {
     return NextResponse.json(
       { error: "No fue posible eliminar el evento." },

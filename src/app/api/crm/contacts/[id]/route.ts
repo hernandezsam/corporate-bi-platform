@@ -10,8 +10,8 @@ interface RouteContext {
   params: Promise<{ id: string }>;
 }
 
-export async function GET(_request: Request, context: RouteContext) {
-  const auth = await verifyCrmApiRequest();
+export async function GET(request: Request, context: RouteContext) {
+  const auth = await verifyCrmApiRequest(request);
   if (!auth.ok) {
     return NextResponse.json({ error: auth.message }, { status: auth.status });
   }
@@ -21,11 +21,13 @@ export async function GET(_request: Request, context: RouteContext) {
     return NextResponse.json({ error: "ID inválido." }, { status: 400 });
   }
 
+  const orgId = auth.session.activeOrgId;
   const supabase = await createServerSupabaseClient();
   const { data: contact } = await supabase
     .from("crm_contacts")
     .select("*, crm_companies(id, legal_name, rut)")
     .eq("id", id)
+    .eq("organization_id", orgId)
     .maybeSingle();
 
   if (!contact) {
@@ -37,29 +39,34 @@ export async function GET(_request: Request, context: RouteContext) {
       supabase
         .from("crm_activities")
         .select("*")
+        .eq("organization_id", orgId)
         .eq("contact_id", id)
         .order("activity_date", { ascending: false })
         .limit(50),
       supabase
         .from("crm_tasks")
         .select("*")
+        .eq("organization_id", orgId)
         .eq("contact_id", id)
         .order("due_date", { ascending: true }),
       supabase
         .from("crm_events")
         .select("*")
+        .eq("organization_id", orgId)
         .eq("contact_id", id)
         .order("start_at", { ascending: false })
         .limit(30),
       supabase
         .from("crm_opportunities")
         .select("*")
+        .eq("organization_id", orgId)
         .eq("contact_id", id)
         .is("archived_at", null)
         .order("updated_at", { ascending: false }),
       supabase
         .from("crm_notes")
         .select("*")
+        .eq("organization_id", orgId)
         .eq("contact_id", id)
         .order("created_at", { ascending: false }),
     ]);
@@ -95,11 +102,13 @@ export async function PATCH(request: Request, context: RouteContext) {
       );
     }
 
+    const orgId = auth.session.activeOrgId;
     const supabase = await createServerSupabaseClient();
     const { data, error } = await supabase
       .from("crm_contacts")
       .update({ ...parsed.data, updated_by: auth.session.userId })
       .eq("id", id)
+      .eq("organization_id", orgId)
       .select("*")
       .single();
 
@@ -111,6 +120,7 @@ export async function PATCH(request: Request, context: RouteContext) {
     }
 
     await logCrmAudit({
+      organizationId: orgId,
       actorId: auth.session.userId,
       actorEmail: auth.session.profile.email,
       entityType: "contact",
@@ -144,7 +154,8 @@ export async function DELETE(request: Request, context: RouteContext) {
       archived_at: new Date().toISOString(),
       updated_by: auth.session.userId,
     })
-    .eq("id", id);
+    .eq("id", id)
+    .eq("organization_id", auth.session.activeOrgId);
 
   if (error) {
     return NextResponse.json(

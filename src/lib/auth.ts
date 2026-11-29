@@ -26,7 +26,7 @@ export async function getAuthenticatedProfile(): Promise<AuthSessionResult | nul
 
   const { data: profile, error: profileError } = await supabase
     .from("profiles")
-    .select("*")
+    .select("*, organizations(id, name, slug, active)")
     .eq("id", user.id)
     .maybeSingle();
 
@@ -34,9 +34,23 @@ export async function getAuthenticatedProfile(): Promise<AuthSessionResult | nul
     return null;
   }
 
+  const org = profile.organizations as
+    | { id: string; name: string; slug: string; active: boolean }
+    | null;
+
+  if (profile.role !== "ADMIN" && org && !org.active) {
+    return null;
+  }
+
+  const { organizations: _org, ...cleanProfile } = profile;
+  void _org;
+
   return {
     userId: user.id,
-    profile: profile as Profile,
+    profile: {
+      ...(cleanProfile as Profile),
+      organization_name: org?.name ?? "Findex",
+    },
   };
 }
 

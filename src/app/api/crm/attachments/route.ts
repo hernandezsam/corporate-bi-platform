@@ -79,11 +79,12 @@ export async function POST(request: Request) {
       );
     }
 
+    const orgId = auth.session.activeOrgId;
     const buffer = Buffer.from(await rawFile.arrayBuffer());
     const ext = rawFile.name.split(".").pop()?.toLowerCase().replace(/[^a-z0-9]/g, "") || "bin";
     const base = slugify(rawFile.name.replace(/\.[^.]+$/, "")) || "adjunto";
     const now = new Date();
-    const storagePath = `crm/${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}/${crypto.randomUUID()}-${base.slice(0, 50)}.${ext}`;
+    const storagePath = `org/${orgId}/${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}/${crypto.randomUUID()}-${base.slice(0, 50)}.${ext}`;
 
     // Verificar primero RLS de inserción en crm_attachments antes de subir o limpiar si falla
     const admin = createAdminSupabaseClient();
@@ -109,6 +110,7 @@ export async function POST(request: Request) {
     const { data, error: dbErr } = await supabase
       .from("crm_attachments")
       .insert({
+        organization_id: orgId,
         file_name: cleanName,
         storage_path: storagePath,
         mime_type: mime,
@@ -131,6 +133,7 @@ export async function POST(request: Request) {
     }
 
     await logCrmAudit({
+      organizationId: orgId,
       actorId: auth.session.userId,
       actorEmail: auth.session.profile.email,
       entityType: "attachment",

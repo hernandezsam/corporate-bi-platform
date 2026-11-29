@@ -37,11 +37,13 @@ export async function POST(request: Request, context: RouteContext) {
       );
     }
 
+    const orgId = auth.session.activeOrgId;
     const supabase = await createServerSupabaseClient();
     const { data: lead } = await supabase
       .from("crm_leads")
       .select("*")
       .eq("id", id)
+      .eq("organization_id", orgId)
       .maybeSingle();
 
     if (!lead) {
@@ -59,7 +61,7 @@ export async function POST(request: Request, context: RouteContext) {
     const rutNorm = normalizeChileanRut(lead.rut);
     const companyLegalName = (lead.company_name || lead.lead_name).trim();
 
-    // 1. Resolver o crear Empresa sin duplicar
+    // 1. Resolver o crear Empresa sin duplicar (dentro de la misma organización)
     let companyId = parsed.data.existing_company_id || null;
     let companyReused = false;
 
@@ -67,6 +69,7 @@ export async function POST(request: Request, context: RouteContext) {
       const { data: byRut } = await supabase
         .from("crm_companies")
         .select("id")
+        .eq("organization_id", orgId)
         .eq("rut_normalized", rutNorm)
         .is("archived_at", null)
         .maybeSingle();
@@ -80,6 +83,7 @@ export async function POST(request: Request, context: RouteContext) {
       const { data: byName } = await supabase
         .from("crm_companies")
         .select("id")
+        .eq("organization_id", orgId)
         .ilike("legal_name", companyLegalName)
         .is("archived_at", null)
         .maybeSingle();
@@ -93,6 +97,7 @@ export async function POST(request: Request, context: RouteContext) {
       const { data: createdComp, error: compErr } = await supabase
         .from("crm_companies")
         .insert({
+          organization_id: orgId,
           legal_name: companyLegalName,
           rut: rutNorm ? formatChileanRut(rutNorm) : null,
           rut_normalized: rutNorm,
@@ -119,7 +124,7 @@ export async function POST(request: Request, context: RouteContext) {
       companyId = createdComp.id;
     }
 
-    // 2. Resolver o crear Contacto sin duplicar (por email)
+    // 2. Resolver o crear Contacto sin duplicar (por email dentro de la misma organización)
     let contactId = parsed.data.existing_contact_id || null;
     let contactReused = false;
     const contactRaw = (lead.contact_name || lead.lead_name).trim();
@@ -131,6 +136,7 @@ export async function POST(request: Request, context: RouteContext) {
       const { data: byEmail } = await supabase
         .from("crm_contacts")
         .select("id")
+        .eq("organization_id", orgId)
         .ilike("email", lead.email.trim())
         .is("archived_at", null)
         .maybeSingle();
@@ -144,6 +150,7 @@ export async function POST(request: Request, context: RouteContext) {
       const { data: createdContact } = await supabase
         .from("crm_contacts")
         .insert({
+          organization_id: orgId,
           company_id: companyId,
           first_name: firstName,
           last_name: lastName,
@@ -168,6 +175,7 @@ export async function POST(request: Request, context: RouteContext) {
         const { data: firstStage } = await supabase
           .from("crm_pipeline_stages")
           .select("id, default_probability")
+          .eq("organization_id", orgId)
           .eq("active", true)
           .eq("is_won", false)
           .eq("is_lost", false)
@@ -180,6 +188,7 @@ export async function POST(request: Request, context: RouteContext) {
         const { data: chosenStage } = await supabase
           .from("crm_pipeline_stages")
           .select("default_probability")
+          .eq("organization_id", orgId)
           .eq("id", stageId)
           .maybeSingle();
         defaultProb = chosenStage?.default_probability ?? 15;
@@ -189,6 +198,7 @@ export async function POST(request: Request, context: RouteContext) {
         const { data: createdOpp } = await supabase
           .from("crm_opportunities")
           .insert({
+            organization_id: orgId,
             title:
               parsed.data.opportunity_title?.trim() ||
               `${lead.service_interest || "Oportunidad"} - ${companyLegalName}`,
@@ -226,10 +236,12 @@ export async function POST(request: Request, context: RouteContext) {
         updated_by: auth.session.userId,
       })
       .eq("id", id)
+      .eq("organization_id", orgId)
       .select("*")
       .single();
 
     await logCrmAudit({
+      organizationId: orgId,
       actorId: auth.session.userId,
       actorEmail: auth.session.profile.email,
       entityType: "lead",

@@ -46,6 +46,7 @@ export async function PATCH(request: Request, context: RouteContext) {
       .from("crm_tasks")
       .update(payload)
       .eq("id", id)
+      .eq("organization_id", auth.session.activeOrgId)
       .select("*")
       .single();
 
@@ -74,7 +75,11 @@ export async function DELETE(request: Request, context: RouteContext) {
   }
 
   const supabase = await createServerSupabaseClient();
-  const { error } = await supabase.from("crm_tasks").delete().eq("id", id);
+  const { error } = await supabase
+    .from("crm_tasks")
+    .delete()
+    .eq("id", id)
+    .eq("organization_id", auth.session.activeOrgId);
   if (error) {
     return NextResponse.json(
       { error: "No fue posible eliminar la tarea." },

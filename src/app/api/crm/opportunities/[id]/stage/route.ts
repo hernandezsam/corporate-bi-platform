@@ -35,10 +35,12 @@ export async function POST(request: Request, context: RouteContext) {
       );
     }
 
+    const orgId = auth.session.activeOrgId;
     const supabase = await createServerSupabaseClient();
     const { data: stage } = await supabase
       .from("crm_pipeline_stages")
       .select("*")
+      .eq("organization_id", orgId)
       .eq("id", parsed.data.stage_id)
       .maybeSingle();
 
@@ -75,6 +77,7 @@ export async function POST(request: Request, context: RouteContext) {
       .from("crm_opportunities")
       .update(updatePayload)
       .eq("id", id)
+      .eq("organization_id", orgId)
       .select("*")
       .single();
 
@@ -93,10 +96,12 @@ export async function POST(request: Request, context: RouteContext) {
           commercial_status: "activo",
           updated_by: auth.session.userId,
         })
-        .eq("id", data.company_id);
+        .eq("id", data.company_id)
+        .eq("organization_id", orgId);
     }
 
     await logCrmAudit({
+      organizationId: orgId,
       actorId: auth.session.userId,
       actorEmail: auth.session.profile.email,
       entityType: "opportunity",

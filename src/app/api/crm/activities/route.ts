@@ -5,7 +5,7 @@ import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { crmActivitySchema } from "@/lib/crm/validators";
 
 export async function GET(request: Request) {
-  const auth = await verifyCrmApiRequest();
+  const auth = await verifyCrmApiRequest(request);
   if (!auth.ok) {
     return NextResponse.json({ error: auth.message }, { status: auth.status });
   }
@@ -23,7 +23,8 @@ export async function GET(request: Request) {
     .from("crm_activities")
     .select(
       "*, crm_companies(legal_name), crm_contacts(first_name, last_name), crm_opportunities(title)"
-    );
+    )
+    .eq("organization_id", auth.session.activeOrgId);
 
   if (typeCode !== "ALL") query = query.eq("activity_type_code", typeCode);
   if (ownerId !== "ALL") query = query.eq("assigned_to", ownerId);
@@ -81,11 +82,13 @@ export async function POST(request: Request) {
       );
     }
 
+    const orgId = auth.session.activeOrgId;
     const supabase = await createServerSupabaseClient();
     const { data, error } = await supabase
       .from("crm_activities")
       .insert({
         ...parsed.data,
+        organization_id: orgId,
         activity_date: parsed.data.activity_date || new Date().toISOString(),
         assigned_to: parsed.data.assigned_to || auth.session.userId,
         created_by: auth.session.userId,
@@ -102,6 +105,7 @@ export async function POST(request: Request) {
     }
 
     await logCrmAudit({
+      organizationId: orgId,
       actorId: auth.session.userId,
       actorEmail: auth.session.profile.email,
       entityType: "activity",
@@ -129,7 +133,11 @@ export async function DELETE(request: Request) {
   }
 
   const supabase = await createServerSupabaseClient();
-  const { error } = await supabase.from("crm_activities").delete().eq("id", id);
+  const { error } = await supabase
+    .from("crm_activities")
+    .delete()
+    .eq("id", id)
+    .eq("organization_id", auth.session.activeOrgId);
   if (error) {
     return NextResponse.json({ error: "No fue posible eliminar la actividad." }, { status: 500 });
   }

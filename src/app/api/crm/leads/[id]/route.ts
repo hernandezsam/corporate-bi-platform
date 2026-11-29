@@ -42,11 +42,13 @@ export async function PATCH(request: Request, context: RouteContext) {
       payload.rut_normalized = norm;
     }
 
+    const orgId = auth.session.activeOrgId;
     const supabase = await createServerSupabaseClient();
     const { data, error } = await supabase
       .from("crm_leads")
       .update(payload)
       .eq("id", id)
+      .eq("organization_id", orgId)
       .select("*")
       .single();
 
@@ -58,6 +60,7 @@ export async function PATCH(request: Request, context: RouteContext) {
     }
 
     await logCrmAudit({
+      organizationId: orgId,
       actorId: auth.session.userId,
       actorEmail: auth.session.profile.email,
       entityType: "lead",
@@ -89,7 +92,8 @@ export async function DELETE(request: Request, context: RouteContext) {
       archived_at: new Date().toISOString(),
       updated_by: auth.session.userId,
     })
-    .eq("id", id);
+    .eq("id", id)
+    .eq("organization_id", auth.session.activeOrgId);
 
   if (error) {
     return NextResponse.json(

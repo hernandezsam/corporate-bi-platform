@@ -13,7 +13,11 @@ import {
   Settings2,
   Trash2,
 } from "lucide-react";
-import type { ProfileWithAssignments, UserRole } from "@/types/database";
+import type {
+  Organization,
+  ProfileWithAssignments,
+  UserRole,
+} from "@/types/database";
 import {
   MODULE_TYPE_LABELS,
   type CorporateModule,
@@ -57,17 +61,29 @@ import {
 interface UsersManagerProps {
   initialUsers: ProfileWithAssignments[];
   modules: CorporateModule[];
+  organizations: Organization[];
   currentAdminId: string;
 }
 
 export function UsersManager({
   initialUsers,
   modules,
+  organizations,
   currentAdminId,
 }: UsersManagerProps) {
   const router = useRouter();
+  const defaultOrgId =
+    organizations.find((o) => o.slug === "findex")?.id ||
+    organizations[0]?.id ||
+    "";
+  const orgNameMap = useMemo(
+    () => new Map(organizations.map((o) => [o.id, o.name])),
+    [organizations]
+  );
+
   const [users, setUsers] = useState<ProfileWithAssignments[]>(initialUsers);
   const [search, setSearch] = useState("");
+  const [orgFilter, setOrgFilter] = useState<string>("ALL");
   const [roleFilter, setRoleFilter] = useState<string>("ALL");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
 
@@ -84,6 +100,7 @@ export function UsersManager({
     email: "",
     password: "",
     role: "USER" as UserRole,
+    organization_id: defaultOrgId,
     active: true,
     module_ids: [] as string[],
   });
@@ -96,6 +113,7 @@ export function UsersManager({
   const [editForm, setEditForm] = useState({
     full_name: "",
     role: "USER" as UserRole,
+    organization_id: defaultOrgId,
     active: true,
     password: "",
   });
@@ -111,14 +129,16 @@ export function UsersManager({
       const matchTerm =
         !term ||
         u.full_name.toLowerCase().includes(term) ||
-        u.email.toLowerCase().includes(term);
+        u.email.toLowerCase().includes(term) ||
+        (u.organization_name || "").toLowerCase().includes(term);
+      const matchOrg = orgFilter === "ALL" || u.organization_id === orgFilter;
       const matchRole = roleFilter === "ALL" || u.role === roleFilter;
       const matchStatus =
         statusFilter === "ALL" ||
         (statusFilter === "ACTIVE" ? u.active : !u.active);
-      return matchTerm && matchRole && matchStatus;
+      return matchTerm && matchOrg && matchRole && matchStatus;
     });
-  }, [users, search, roleFilter, statusFilter]);
+  }, [users, search, orgFilter, roleFilter, statusFilter]);
 
   function toggleCreateModule(moduleId: string, checked: boolean) {
     setCreateForm((prev) => ({
@@ -155,6 +175,7 @@ export function UsersManager({
         email: "",
         password: "",
         role: "USER",
+        organization_id: defaultOrgId,
         active: true,
         module_ids: [],
       });
@@ -175,6 +196,7 @@ export function UsersManager({
     setEditForm({
       full_name: user.full_name,
       role: user.role,
+      organization_id: user.organization_id || defaultOrgId,
       active: user.active,
       password: "",
     });
@@ -207,6 +229,9 @@ export function UsersManager({
                 ...u,
                 full_name: data.user.full_name,
                 role: data.user.role,
+                organization_id: data.user.organization_id,
+                organization_name:
+                  orgNameMap.get(data.user.organization_id) ?? u.organization_name,
                 active: data.user.active,
               }
             : u
@@ -338,14 +363,29 @@ export function UsersManager({
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <Select value={orgFilter} onValueChange={setOrgFilter}>
+            <SelectTrigger className="w-[170px]">
+              <SelectValue placeholder="Empresa" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ALL">Todas las empresas</SelectItem>
+              {organizations.map((o) => (
+                <SelectItem key={o.id} value={o.id}>
+                  {o.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
           <Select value={roleFilter} onValueChange={setRoleFilter}>
-            <SelectTrigger className="w-[140px]">
+            <SelectTrigger className="w-[145px]">
               <SelectValue placeholder="Rol" />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="ALL">Todos los roles</SelectItem>
-              <SelectItem value="ADMIN">ADMIN</SelectItem>
+              <SelectItem value="ADMIN">ADMIN (Findex)</SelectItem>
+              <SelectItem value="ORG_ADMIN">ORG_ADMIN</SelectItem>
               <SelectItem value="USER">USER</SelectItem>
             </SelectContent>
           </Select>
@@ -370,6 +410,7 @@ export function UsersManager({
             <TableHeader>
               <TableRow>
                 <TableHead>Usuario</TableHead>
+                <TableHead>Empresa</TableHead>
                 <TableHead>Rol</TableHead>
                 <TableHead>Estado</TableHead>
                 <TableHead>Módulos</TableHead>
@@ -380,7 +421,7 @@ export function UsersManager({
             <TableBody>
               {filteredUsers.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={6} className="py-10 text-center text-slate-500">
+                  <TableCell colSpan={7} className="py-10 text-center text-slate-500">
                     No se encontraron usuarios con los criterios aplicados.
                   </TableCell>
                 </TableRow>
@@ -406,8 +447,21 @@ export function UsersManager({
                         </div>
                       </TableCell>
                       <TableCell>
+                        <span className="inline-flex rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs font-medium text-slate-700">
+                          {user.organization_name ||
+                            orgNameMap.get(user.organization_id) ||
+                            "Findex"}
+                        </span>
+                      </TableCell>
+                      <TableCell>
                         <Badge
-                          variant={user.role === "ADMIN" ? "info" : "secondary"}
+                          variant={
+                            user.role === "ADMIN"
+                              ? "info"
+                              : user.role === "ORG_ADMIN"
+                                ? "default"
+                                : "secondary"
+                          }
                         >
                           {user.role}
                         </Badge>
@@ -548,11 +602,37 @@ export function UsersManager({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="USER">USER (Solo módulos asignados)</SelectItem>
-                    <SelectItem value="ADMIN">ADMIN (Acceso administrativo total)</SelectItem>
+                    <SelectItem value="USER">USER (Usuario estándar)</SelectItem>
+                    <SelectItem value="ORG_ADMIN">
+                      ORG_ADMIN (Admin de su empresa/CRM)
+                    </SelectItem>
+                    <SelectItem value="ADMIN">
+                      ADMIN (Superadmin global Findex)
+                    </SelectItem>
                   </SelectContent>
                 </Select>
               </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label>Empresa (Tenant) *</Label>
+              <Select
+                value={createForm.organization_id}
+                onValueChange={(val) =>
+                  setCreateForm({ ...createForm, organization_id: val })
+                }
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Seleccione una empresa" />
+                </SelectTrigger>
+                <SelectContent>
+                  {organizations.map((org) => (
+                    <SelectItem key={org.id} value={org.id}>
+                      {org.name} {!org.active ? "(Suspendida)" : ""}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
 
             <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5">
@@ -643,23 +723,47 @@ export function UsersManager({
               />
             </div>
 
-            <div className="space-y-1.5">
-              <Label>Rol</Label>
-              <Select
-                value={editForm.role}
-                disabled={editingUser?.id === currentAdminId}
-                onValueChange={(val) =>
-                  setEditForm({ ...editForm, role: val as UserRole })
-                }
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="USER">USER</SelectItem>
-                  <SelectItem value="ADMIN">ADMIN</SelectItem>
-                </SelectContent>
-              </Select>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label>Rol</Label>
+                <Select
+                  value={editForm.role}
+                  disabled={editingUser?.id === currentAdminId}
+                  onValueChange={(val) =>
+                    setEditForm({ ...editForm, role: val as UserRole })
+                  }
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="USER">USER</SelectItem>
+                    <SelectItem value="ORG_ADMIN">ORG_ADMIN</SelectItem>
+                    <SelectItem value="ADMIN">ADMIN</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label>Empresa</Label>
+                <Select
+                  value={editForm.organization_id}
+                  onValueChange={(val) =>
+                    setEditForm({ ...editForm, organization_id: val })
+                  }
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {organizations.map((org) => (
+                      <SelectItem key={org.id} value={org.id}>
+                        {org.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
 
             <div className="space-y-1.5">

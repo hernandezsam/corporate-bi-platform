@@ -59,7 +59,11 @@ export const createUserSchema = z.object({
     .string()
     .min(8, "La contraseña inicial debe tener al menos 8 caracteres.")
     .max(72, "La contraseña es demasiado larga."),
-  role: z.enum(["ADMIN", "USER"]),
+  role: z.enum(["ADMIN", "ORG_ADMIN", "USER"]),
+  organization_id: z
+    .string()
+    .uuid("Seleccione una empresa válida.")
+    .optional(),
   active: z.boolean().default(true),
   report_ids: z
     .array(z.string().uuid())
@@ -79,7 +83,11 @@ export const updateUserSchema = z.object({
     .min(2, "El nombre completo debe tener al menos 2 caracteres.")
     .max(120)
     .optional(),
-  role: z.enum(["ADMIN", "USER"]).optional(),
+  role: z.enum(["ADMIN", "ORG_ADMIN", "USER"]).optional(),
+  organization_id: z
+    .string()
+    .uuid("Seleccione una empresa válida.")
+    .optional(),
   active: z.boolean().optional(),
   password: z
     .string()
@@ -88,6 +96,25 @@ export const updateUserSchema = z.object({
     .optional()
     .or(z.literal("")),
 });
+
+export const organizationSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(2, "El nombre de la empresa es obligatorio.")
+    .max(140),
+  slug: z
+    .string()
+    .trim()
+    .max(80)
+    .optional()
+    .default(""),
+  rut: z.string().trim().max(24).nullable().optional(),
+  active: z.boolean().default(true),
+  module_ids: z.array(z.string().uuid()).max(200).optional().default([]),
+});
+
+export const organizationUpdateSchema = organizationSchema.partial();
 
 export const categorySchema = z.object({
   name: z

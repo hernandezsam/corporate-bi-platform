@@ -61,7 +61,7 @@ export async function PATCH(request: Request, context: RouteContext) {
       );
     }
 
-    const { full_name, role, active, password } = parsed.data;
+    const { full_name, role, organization_id, active, password } = parsed.data;
 
     // Protección: un administrador no puede desactivarse ni quitarse su propio rol ADMIN
     if (id === auth.session.userId) {
@@ -83,6 +83,20 @@ export async function PATCH(request: Request, context: RouteContext) {
     const profileUpdates: Record<string, unknown> = {};
     if (full_name !== undefined) profileUpdates.full_name = full_name;
     if (role !== undefined) profileUpdates.role = role;
+    if (organization_id !== undefined) {
+      const { data: org } = await admin
+        .from("organizations")
+        .select("id")
+        .eq("id", organization_id)
+        .maybeSingle();
+      if (!org) {
+        return NextResponse.json(
+          { error: "La empresa seleccionada no existe." },
+          { status: 400 }
+        );
+      }
+      profileUpdates.organization_id = organization_id;
+    }
     if (active !== undefined) profileUpdates.active = active;
 
     if (Object.keys(profileUpdates).length > 0) {
@@ -92,9 +106,16 @@ export async function PATCH(request: Request, context: RouteContext) {
         .eq("id", id);
 
       if (updateErr) {
+        const isRoleConstraint =
+          updateErr.message?.includes("profiles_role_check") &&
+          role === "ORG_ADMIN";
         return NextResponse.json(
-          { error: "No fue posible actualizar el perfil." },
-          { status: 500 }
+          {
+            error: isRoleConstraint
+              ? "Ejecute primero el script SQL 20261129_multitenant_constraints_and_seed_up.sql en Supabase para habilitar el rol ORG_ADMIN."
+              : "No fue posible actualizar el perfil.",
+          },
+          { status: isRoleConstraint ? 400 : 500 }
         );
       }
     }

@@ -5,7 +5,13 @@ export interface AuditLogInput {
   actorId: string;
   actorEmail?: string;
   action: string;
-  targetType: "user" | "report" | "module" | "category" | "assignment";
+  targetType:
+    | "user"
+    | "report"
+    | "module"
+    | "category"
+    | "assignment"
+    | "organization";
   targetId?: string | null;
   metadata?: Record<string, unknown>;
 }

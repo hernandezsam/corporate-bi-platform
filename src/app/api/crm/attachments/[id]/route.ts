@@ -13,8 +13,8 @@ interface RouteContext {
   params: Promise<{ id: string }>;
 }
 
-export async function GET(_request: Request, context: RouteContext) {
-  const auth = await verifyCrmApiRequest();
+export async function GET(request: Request, context: RouteContext) {
+  const auth = await verifyCrmApiRequest(request);
   if (!auth.ok) {
     return NextResponse.json({ error: auth.message }, { status: auth.status });
   }
@@ -24,12 +24,13 @@ export async function GET(_request: Request, context: RouteContext) {
     return NextResponse.json({ error: "ID inválido." }, { status: 400 });
   }
 
-  // RLS garantiza que solo usuarios autorizados puedan leer esta fila
+  // RLS + filtro de organización garantizan aislamiento estricto por empresa
   const supabase = await createServerSupabaseClient();
   const { data: att } = await supabase
     .from("crm_attachments")
     .select("*")
     .eq("id", id)
+    .eq("organization_id", auth.session.activeOrgId)
     .maybeSingle();
 
   if (!att) {
@@ -77,18 +78,24 @@ export async function DELETE(request: Request, context: RouteContext) {
     return NextResponse.json({ error: "ID inválido." }, { status: 400 });
   }
 
+  const orgId = auth.session.activeOrgId;
   const supabase = await createServerSupabaseClient();
   const { data: existing } = await supabase
     .from("crm_attachments")
     .select("storage_path")
     .eq("id", id)
+    .eq("organization_id", orgId)
     .maybeSingle();
 
   if (!existing) {
     return NextResponse.json({ error: "Archivo no encontrado." }, { status: 404 });
   }
 
-  const { error } = await supabase.from("crm_attachments").delete().eq("id", id);
+  const { error } = await supabase
+    .from("crm_attachments")
+    .delete()
+    .eq("id", id)
+    .eq("organization_id", orgId);
   if (error) {
     return NextResponse.json(
       { error: "No fue posible eliminar el adjunto." },

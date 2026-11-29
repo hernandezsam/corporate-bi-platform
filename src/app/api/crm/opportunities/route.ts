@@ -4,7 +4,7 @@ import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { crmOpportunitySchema } from "@/lib/crm/validators";
 
 export async function GET(request: Request) {
-  const auth = await verifyCrmApiRequest();
+  const auth = await verifyCrmApiRequest(request);
   if (!auth.ok) {
     return NextResponse.json({ error: auth.message }, { status: auth.status });
   }
@@ -20,6 +20,7 @@ export async function GET(request: Request) {
   let query = supabase
     .from("crm_opportunities")
     .select("*, crm_companies(legal_name), crm_contacts(first_name, last_name)")
+    .eq("organization_id", auth.session.activeOrgId)
     .is("archived_at", null);
 
   if (stageId !== "ALL") query = query.eq("stage_id", stageId);
@@ -80,10 +81,12 @@ export async function POST(request: Request) {
       );
     }
 
+    const orgId = auth.session.activeOrgId;
     const supabase = await createServerSupabaseClient();
     const { data: stage } = await supabase
       .from("crm_pipeline_stages")
       .select("is_won, is_lost")
+      .eq("organization_id", orgId)
       .eq("id", parsed.data.stage_id)
       .maybeSingle();
 
@@ -92,6 +95,7 @@ export async function POST(request: Request) {
       .from("crm_opportunities")
       .insert({
         ...parsed.data,
+        organization_id: orgId,
         opened_at: parsed.data.opened_at || nowIso.slice(0, 10),
         won_at: stage?.is_won ? nowIso : null,
         lost_at: stage?.is_lost ? nowIso : null,
@@ -111,6 +115,7 @@ export async function POST(request: Request) {
     }
 
     await logCrmAudit({
+      organizationId: orgId,
       actorId: auth.session.userId,
       actorEmail: auth.session.profile.email,
       entityType: "opportunity",

@@ -145,12 +145,14 @@ export async function POST(request: Request) {
       );
     }
 
+    const orgId = auth.session.activeOrgId;
     const supabase = await createServerSupabaseClient();
 
     if (entity === "companies") {
       const { data: existingCompanies } = await supabase
         .from("crm_companies")
         .select("id, legal_name, rut_normalized")
+        .eq("organization_id", orgId)
         .is("archived_at", null);
 
       const byRut = new Map<string, string>();
@@ -229,7 +231,8 @@ export async function POST(request: Request) {
                 ...item.record,
                 updated_by: auth.session.userId,
               })
-              .eq("id", item.existingId);
+              .eq("id", item.existingId)
+              .eq("organization_id", orgId);
             if (!error) updated++;
           } else {
             skipped++;
@@ -238,6 +241,7 @@ export async function POST(request: Request) {
         }
         const { error } = await supabase.from("crm_companies").insert({
           ...item.record,
+          organization_id: orgId,
           assigned_to: auth.session.userId,
           created_by: auth.session.userId,
           updated_by: auth.session.userId,
@@ -247,6 +251,7 @@ export async function POST(request: Request) {
       }
 
       await logCrmAudit({
+        organizationId: orgId,
         actorId: auth.session.userId,
         actorEmail: auth.session.profile.email,
         entityType: "company",
@@ -263,10 +268,12 @@ export async function POST(request: Request) {
         supabase
           .from("crm_contacts")
           .select("id, email")
+          .eq("organization_id", orgId)
           .is("archived_at", null),
         supabase
           .from("crm_companies")
           .select("id, legal_name, rut_normalized")
+          .eq("organization_id", orgId)
           .is("archived_at", null),
       ]);
 
@@ -342,7 +349,8 @@ export async function POST(request: Request) {
           const { error } = await supabase
             .from("crm_contacts")
             .update({ ...item.record, updated_by: auth.session.userId })
-            .eq("id", item.existingId);
+            .eq("id", item.existingId)
+            .eq("organization_id", orgId);
           if (!error) updated++;
         } else {
           skipped++;
@@ -351,6 +359,7 @@ export async function POST(request: Request) {
       }
       const { error } = await supabase.from("crm_contacts").insert({
         ...item.record,
+        organization_id: orgId,
         assigned_to: auth.session.userId,
         created_by: auth.session.userId,
         updated_by: auth.session.userId,
@@ -360,6 +369,7 @@ export async function POST(request: Request) {
     }
 
     await logCrmAudit({
+      organizationId: orgId,
       actorId: auth.session.userId,
       actorEmail: auth.session.profile.email,
       entityType: "contact",

@@ -23,7 +23,7 @@ function resolvePeriodStart(period: string | null): Date | null {
 }
 
 export async function GET(request: Request) {
-  const auth = await verifyCrmApiRequest();
+  const auth = await verifyCrmApiRequest(request);
   if (!auth.ok) {
     return NextResponse.json({ error: auth.message }, { status: auth.status });
   }
@@ -41,6 +41,7 @@ export async function GET(request: Request) {
   const nowIso = now.toISOString();
   const in14DaysIso = new Date(now.getTime() + 14 * 86400_000).toISOString();
 
+  const orgId = auth.session.activeOrgId;
   const supabase = await createServerSupabaseClient();
   const currentUser: CrmUserOption = {
     id: auth.session.userId,
@@ -63,41 +64,49 @@ export async function GET(request: Request) {
     { data: tasks },
     { data: events },
   ] = await Promise.all([
-    getCrmAssignableUsers(currentUser),
-    supabase.from("crm_settings").select("key, value"),
+    getCrmAssignableUsers(currentUser, orgId),
+    supabase.from("crm_settings").select("key, value").eq("organization_id", orgId),
     supabase
       .from("crm_pipeline_stages")
       .select("*")
+      .eq("organization_id", orgId)
       .order("sort_order", { ascending: true }),
-    supabase.from("crm_lead_sources").select("id, name"),
-    supabase.from("crm_activity_types").select("code, name, color"),
+    supabase.from("crm_lead_sources").select("id, name").eq("organization_id", orgId),
+    supabase.from("crm_activity_types").select("code, name, color").eq("organization_id", orgId),
     supabase
       .from("crm_companies")
       .select("id, legal_name, commercial_status, source_id, assigned_to, active, created_at")
+      .eq("organization_id", orgId)
       .is("archived_at", null),
     supabase
       .from("crm_contacts")
       .select("id, company_id, assigned_to, active, created_at")
+      .eq("organization_id", orgId)
       .is("archived_at", null),
     supabase
       .from("crm_leads")
       .select("id, status, source_id, assigned_to, created_at")
+      .eq("organization_id", orgId)
       .is("archived_at", null),
     supabase
       .from("crm_opportunities")
       .select(
         "id, title, company_id, stage_id, source_id, assigned_to, estimated_value, weighted_value, currency, probability, won_at, lost_at, created_at"
       )
+      .eq("organization_id", orgId)
       .is("archived_at", null),
     supabase
       .from("crm_activities")
-      .select("id, activity_type_code, company_id, assigned_to, activity_date"),
+      .select("id, activity_type_code, company_id, assigned_to, activity_date")
+      .eq("organization_id", orgId),
     supabase
       .from("crm_tasks")
-      .select("id, title, status, priority, due_date, company_id, assigned_to"),
+      .select("id, title, status, priority, due_date, company_id, assigned_to")
+      .eq("organization_id", orgId),
     supabase
       .from("crm_events")
       .select("id, title, event_type, status, start_at, company_id, assigned_to")
+      .eq("organization_id", orgId)
       .gte("start_at", nowIso)
       .lte("start_at", in14DaysIso)
       .order("start_at", { ascending: true }),

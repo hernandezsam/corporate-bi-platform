@@ -1,6 +1,23 @@
-export type UserRole = "ADMIN" | "USER";
+export type UserRole = "ADMIN" | "ORG_ADMIN" | "USER";
 
 export type ReportEmbedMode = "direct_url" | "powerbi_embedded";
+
+export interface Organization {
+  id: string;
+  name: string;
+  slug: string;
+  rut: string | null;
+  rut_normalized: string | null;
+  active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface OrganizationWithStats extends Organization {
+  users_count: number;
+  assigned_module_ids: string[];
+  assigned_modules_count: number;
+}
 
 export interface Profile {
   id: string;
@@ -8,6 +25,8 @@ export interface Profile {
   email: string;
   role: UserRole;
   active: boolean;
+  organization_id: string;
+  organization_name?: string;
   created_at: string;
   updated_at: string;
 }

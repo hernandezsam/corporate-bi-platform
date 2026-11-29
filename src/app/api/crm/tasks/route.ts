@@ -4,7 +4,7 @@ import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { crmTaskSchema } from "@/lib/crm/validators";
 
 export async function GET(request: Request) {
-  const auth = await verifyCrmApiRequest();
+  const auth = await verifyCrmApiRequest(request);
   if (!auth.ok) {
     return NextResponse.json({ error: auth.message }, { status: auth.status });
   }
@@ -22,7 +22,8 @@ export async function GET(request: Request) {
     .from("crm_tasks")
     .select(
       "*, crm_companies(legal_name), crm_contacts(first_name, last_name), crm_opportunities(title)"
-    );
+    )
+    .eq("organization_id", auth.session.activeOrgId);
 
   if (status !== "ALL") query = query.eq("status", status);
   if (priority !== "ALL") query = query.eq("priority", priority);
@@ -84,11 +85,13 @@ export async function POST(request: Request) {
       );
     }
 
+    const orgId = auth.session.activeOrgId;
     const supabase = await createServerSupabaseClient();
     const { data, error } = await supabase
       .from("crm_tasks")
       .insert({
         ...parsed.data,
+        organization_id: orgId,
         completed_at:
           parsed.data.status === "completada" ? new Date().toISOString() : null,
         assigned_to: parsed.data.assigned_to || auth.session.userId,
@@ -106,6 +109,7 @@ export async function POST(request: Request) {
     }
 
     await logCrmAudit({
+      organizationId: orgId,
       actorId: auth.session.userId,
       actorEmail: auth.session.profile.email,
       entityType: "task",

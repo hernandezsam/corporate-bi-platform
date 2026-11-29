@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   ArrowLeft,
+  Building2,
   FolderTree,
   LayoutDashboard,
   LayoutGrid,
@@ -30,6 +31,7 @@ interface AdminShellProps {
 
 const ADMIN_NAV = [
   { label: "Resumen", href: "/admin", icon: LayoutDashboard, exact: true },
+  { label: "Empresas", href: "/admin/empresas", icon: Building2 },
   { label: "Usuarios", href: "/admin/usuarios", icon: Users },
   { label: "Módulos", href: "/admin/modulos", icon: LayoutGrid },
   { label: "Categorías", href: "/admin/categorias", icon: FolderTree },

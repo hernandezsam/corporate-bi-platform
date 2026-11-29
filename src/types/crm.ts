@@ -37,7 +37,15 @@ export interface CrmUserOption {
   id: string;
   full_name: string;
   email: string;
-  role: "ADMIN" | "USER";
+  role: "ADMIN" | "ORG_ADMIN" | "USER";
+}
+
+export interface CrmOrganizationSummary {
+  id: string;
+  name: string;
+  slug: string;
+  rut: string | null;
+  active: boolean;
 }
 
 export interface CrmSetting {
@@ -329,6 +337,9 @@ export interface CrmAttachment {
 
 export interface CrmBootstrapData {
   currentUser: CrmUserOption;
+  activeOrganization: CrmOrganizationSummary;
+  availableOrganizations?: CrmOrganizationSummary[];
+  canManageSettings: boolean;
   users: CrmUserOption[];
   stages: CrmPipelineStage[];
   sources: CrmLeadSource[];

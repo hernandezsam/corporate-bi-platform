@@ -25,6 +25,7 @@ export async function POST(request: Request) {
       .from("crm_notes")
       .insert({
         ...parsed.data,
+        organization_id: auth.session.activeOrgId,
         created_by: auth.session.userId,
         updated_by: auth.session.userId,
       })
@@ -57,7 +58,11 @@ export async function DELETE(request: Request) {
   }
 
   const supabase = await createServerSupabaseClient();
-  const { error } = await supabase.from("crm_notes").delete().eq("id", id);
+  const { error } = await supabase
+    .from("crm_notes")
+    .delete()
+    .eq("id", id)
+    .eq("organization_id", auth.session.activeOrgId);
   if (error) {
     return NextResponse.json(
       { error: "No fue posible eliminar la nota." },
