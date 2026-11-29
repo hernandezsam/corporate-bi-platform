@@ -16,6 +16,15 @@ import { ModuleLoading } from "@/modules/shared/ModuleLoading";
  * Nunca evalúa rutas ni nombres de archivo dinámicos provenientes del cliente.
  */
 const APP_REGISTRY: Record<string, ComponentType<RegisteredModuleProps>> = {
+  "findex-crm": dynamic(
+    () => import("@/modules/applications/crm/FindexCrmApp"),
+    {
+      loading: () =>
+        createElement(ModuleLoading, {
+          label: "Cargando Findex CRM...",
+        }),
+    }
+  ),
   "margin-simulator": dynamic(
     () =>
       import(

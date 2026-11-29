@@ -17,6 +17,7 @@ export interface ModuleConfig {
   // APP / TOOL (registro controlado de aplicaciones React nativas)
   app_key?: string | null;
   default_params?: Record<string, string>;
+  full_bleed?: boolean;
 
   // HTML (iframe externo con sandbox estricto)
   sandbox?: string[];

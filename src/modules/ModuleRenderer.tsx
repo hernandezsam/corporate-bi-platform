@@ -92,7 +92,7 @@ export function ModuleRenderer({
   return (
     <ModuleContainer
       module={module}
-      edgeToEdge={isIframeModule}
+      edgeToEdge={isIframeModule || Boolean(module.config?.full_bleed)}
       onReload={isIframeModule ? () => setReloadKey((k) => k + 1) : undefined}
       extraActions={extraActions}
     >

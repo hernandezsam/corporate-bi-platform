@@ -7,6 +7,16 @@ import type { RegisteredAppMeta } from "@/types/modules";
  */
 export const REGISTERED_APPS_META: RegisteredAppMeta[] = [
   {
+    key: "findex-crm",
+    label: "Findex CRM",
+    description:
+      "Sistema integral de gestión comercial y relaciones con clientes: prospectos, empresas 360°, contactos, pipeline Kanban, calendario, actividades, tareas y reportes.",
+    moduleType: "APP",
+    defaultIcon: "BriefcaseBusiness",
+    defaultCategory: "Gestión Comercial",
+    version: "1.0.0",
+  },
+  {
     key: "margin-simulator",
     label: "Simulador de Margen y Punto de Equilibrio",
     description:
