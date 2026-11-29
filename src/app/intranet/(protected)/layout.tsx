@@ -13,7 +13,7 @@ export default async function ProtectedIntranetLayout({
 
   // Mínimo privilegio en payload RSC: solo metadatos necesarios para el menú lateral
   // (no se serializa source_url en el layout global).
-  const modules = await getAuthorizedSidebarModules();
+  const modules = await getAuthorizedSidebarModules(profile.id);
 
   return (
     <IntranetShell profile={profile} modules={modules}>

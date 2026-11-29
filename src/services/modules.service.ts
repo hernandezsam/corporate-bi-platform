@@ -10,22 +10,43 @@ import { canUserAccessModule } from "@/services/permissions.service";
 /**
  * Metadatos mínimos de módulos autorizados para el sidebar (sin source_url).
  */
-export async function getAuthorizedSidebarModules(): Promise<
-  SidebarModuleItem[]
-> {
+export async function getAuthorizedSidebarModules(
+  userId?: string
+): Promise<SidebarModuleItem[]> {
   const supabase = await createServerSupabaseClient();
-  const { data } = await supabase
-    .from("modules")
-    .select("id, name, slug, icon, category, module_type, sort_order")
-    .eq("active", true)
-    .order("sort_order", { ascending: true })
-    .order("name", { ascending: true });
+  const [{ data }, customOrderRes] = await Promise.all([
+    supabase
+      .from("modules")
+      .select("id, name, slug, icon, category, module_type, sort_order")
+      .eq("active", true)
+      .order("sort_order", { ascending: true })
+      .order("name", { ascending: true }),
+    userId
+      ? supabase
+          .from("user_module_order")
+          .select("module_id, sort_order")
+          .eq("user_id", userId)
+      : Promise.resolve({ data: null }),
+  ]);
 
-  return (data as SidebarModuleItem[]) ?? [];
+  const orderMap = new Map(
+    (customOrderRes.data ?? []).map((row) => [row.module_id, row.sort_order])
+  );
+
+  return ((data as SidebarModuleItem[]) ?? [])
+    .map((m) => ({
+      ...m,
+      sort_order: orderMap.get(m.id) ?? m.sort_order,
+    }))
+    .sort((a, b) => {
+      if (a.sort_order !== b.sort_order) return a.sort_order - b.sort_order;
+      return a.name.localeCompare(b.name);
+    });
 }
 
 /**
- * Catálogo de módulos activos autorizados para el usuario con estado de favoritos.
+ * Catálogo de módulos activos autorizados para el usuario con estado de favoritos
+ * y orden personalizado (si existe) o global.
  * No incluye source_url en el catálogo principal (mínimo privilegio en payload RSC).
  */
 export async function getAuthorizedCatalogModules(
@@ -33,20 +54,25 @@ export async function getAuthorizedCatalogModules(
 ): Promise<ModuleCatalogItem[]> {
   const supabase = await createServerSupabaseClient();
 
-  const [{ data: modules }, { data: userLinks }] = await Promise.all([
-    supabase
-      .from("modules")
-      .select(
-        "id, name, slug, description, category_id, category, module_type, render_mode, icon, thumbnail_url, sort_order, active, updated_at"
-      )
-      .eq("active", true)
-      .order("sort_order", { ascending: true })
-      .order("name", { ascending: true }),
-    supabase
-      .from("user_modules")
-      .select("module_id, is_favorite")
-      .eq("user_id", userId),
-  ]);
+  const [{ data: modules }, { data: userLinks }, { data: customOrder }] =
+    await Promise.all([
+      supabase
+        .from("modules")
+        .select(
+          "id, name, slug, description, category_id, category, module_type, render_mode, icon, thumbnail_url, sort_order, active, updated_at"
+        )
+        .eq("active", true)
+        .order("sort_order", { ascending: true })
+        .order("name", { ascending: true }),
+      supabase
+        .from("user_modules")
+        .select("module_id, is_favorite")
+        .eq("user_id", userId),
+      supabase
+        .from("user_module_order")
+        .select("module_id, sort_order")
+        .eq("user_id", userId),
+    ]);
 
   const favSet = new Set(
     (userLinks ?? [])
@@ -54,12 +80,20 @@ export async function getAuthorizedCatalogModules(
       .map((row) => row.module_id)
   );
 
-  return ((modules ?? []) as Omit<ModuleCatalogItem, "is_favorite">[]).map(
-    (m) => ({
-      ...m,
-      is_favorite: favSet.has(m.id),
-    })
+  const orderMap = new Map(
+    (customOrder ?? []).map((row) => [row.module_id, row.sort_order])
   );
+
+  return ((modules ?? []) as Omit<ModuleCatalogItem, "is_favorite">[])
+    .map((m) => ({
+      ...m,
+      sort_order: orderMap.get(m.id) ?? m.sort_order,
+      is_favorite: favSet.has(m.id),
+    }))
+    .sort((a, b) => {
+      if (a.sort_order !== b.sort_order) return a.sort_order - b.sort_order;
+      return a.name.localeCompare(b.name);
+    });
 }
 
 /**

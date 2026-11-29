@@ -2,11 +2,15 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   AlertCircle,
   ArrowUpRight,
   Calendar,
+  Check,
   FolderOpen,
+  GripVertical,
+  Loader2,
   Search,
   Star,
 } from "lucide-react";
@@ -61,12 +65,20 @@ export function DashboardWorkspace({
   initialModules,
   forbiddenNotice = false,
 }: DashboardWorkspaceProps) {
+  const router = useRouter();
   const [modules, setModules] = useState<ModuleCatalogItem[]>(initialModules);
   const [search, setSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string>("Todas");
   const [selectedType, setSelectedType] = useState<string>("ALL");
   const [onlyFavorites, setOnlyFavorites] = useState(false);
   const [togglingFavId, setTogglingFavId] = useState<string | null>(null);
+
+  // Estado de Drag & Drop
+  const [draggedId, setDraggedId] = useState<string | null>(null);
+  const [dragOverId, setDragOverId] = useState<string | null>(null);
+  const [orderStatus, setOrderStatus] = useState<
+    "idle" | "saving" | "saved" | "error"
+  >("idle");
 
   const categories = useMemo(() => {
     const unique = Array.from(
@@ -103,9 +115,7 @@ export function DashboardWorkspace({
       return matchesCategory && matchesType && matchesSearch;
     });
 
-    // Priorizar favoritos al inicio manteniendo sort_order relativo
     return [...list].sort((a, b) => {
-      if (a.is_favorite !== b.is_favorite) return a.is_favorite ? -1 : 1;
       if (a.sort_order !== b.sort_order) return a.sort_order - b.sort_order;
       return a.name.localeCompare(b.name);
     });
@@ -116,7 +126,6 @@ export function DashboardWorkspace({
     const nextVal = !mod.is_favorite;
     setTogglingFavId(mod.id);
 
-    // Actualización optimista
     setModules((prev) =>
       prev.map((m) => (m.id === mod.id ? { ...m, is_favorite: nextVal } : m))
     );
@@ -128,7 +137,6 @@ export function DashboardWorkspace({
         body: JSON.stringify({ module_id: mod.id, is_favorite: nextVal }),
       });
       if (!res.ok) {
-        // Revertir si falla
         setModules((prev) =>
           prev.map((m) =>
             m.id === mod.id ? { ...m, is_favorite: !nextVal } : m
@@ -143,6 +151,61 @@ export function DashboardWorkspace({
       );
     } finally {
       setTogglingFavId(null);
+    }
+  }
+
+  async function handleDropOnModule(targetId: string) {
+    setDragOverId(null);
+    if (!draggedId || draggedId === targetId) {
+      setDraggedId(null);
+      return;
+    }
+
+    const previousModules = modules;
+    const sortedAll = [...modules].sort((a, b) => {
+      if (a.sort_order !== b.sort_order) return a.sort_order - b.sort_order;
+      return a.name.localeCompare(b.name);
+    });
+
+    const fromIndex = sortedAll.findIndex((m) => m.id === draggedId);
+    const toIndex = sortedAll.findIndex((m) => m.id === targetId);
+    setDraggedId(null);
+
+    if (fromIndex === -1 || toIndex === -1) return;
+
+    const reordered = [...sortedAll];
+    const [moved] = reordered.splice(fromIndex, 1);
+    reordered.splice(toIndex, 0, moved);
+
+    const updated = reordered.map((m, idx) => ({
+      ...m,
+      sort_order: (idx + 1) * 10,
+    }));
+
+    setModules(updated);
+    setOrderStatus("saving");
+
+    try {
+      const res = await fetch("/api/modules/reorder", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ module_ids: updated.map((m) => m.id) }),
+      });
+
+      if (!res.ok) {
+        setModules(previousModules);
+        setOrderStatus("error");
+        return;
+      }
+
+      setOrderStatus("saved");
+      router.refresh();
+      window.setTimeout(() => {
+        setOrderStatus((cur) => (cur === "saved" ? "idle" : cur));
+      }, 2500);
+    } catch {
+      setModules(previousModules);
+      setOrderStatus("error");
     }
   }
 
@@ -166,12 +229,40 @@ export function DashboardWorkspace({
           </h1>
           <p className="mt-1 text-sm text-slate-500">
             {profile.role === "ADMIN"
-              ? "Acceda al catálogo completo de informes Power BI, aplicaciones financieras y herramientas corporativas, o gestiónelos en Administración."
-              : "Seleccione un módulo autorizado para abrirlo en el entorno corporativo de Findex."}
+              ? "Acceda al catálogo completo de informes Power BI, aplicaciones financieras y herramientas corporativas, o arrastre las tarjetas para cambiar el orden global."
+              : "Seleccione un módulo autorizado para abrirlo o arrastre las tarjetas para personalizar su orden."}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {orderStatus === "saving" && (
+            <Badge
+              variant="outline"
+              className="border-[#159F91]/40 bg-[#EBF7F5] py-1 px-2.5 text-xs text-[#0F7E73]"
+            >
+              <Loader2 className="mr-1.5 h-3 w-3 animate-spin" />
+              Guardando orden...
+            </Badge>
+          )}
+          {orderStatus === "saved" && (
+            <Badge
+              variant="outline"
+              className="border-emerald-300 bg-emerald-50 py-1 px-2.5 text-xs text-emerald-700"
+            >
+              <Check className="mr-1 h-3 w-3" />
+              {profile.role === "ADMIN"
+                ? "Orden global guardado"
+                : "Orden guardado"}
+            </Badge>
+          )}
+          {orderStatus === "error" && (
+            <Badge
+              variant="outline"
+              className="border-red-300 bg-red-50 py-1 px-2.5 text-xs text-red-700"
+            >
+              No se pudo guardar el orden
+            </Badge>
+          )}
           <Badge variant="outline" className="bg-white py-1 px-3 text-xs">
             {modules.length}{" "}
             {modules.length === 1
@@ -241,44 +332,53 @@ export function DashboardWorkspace({
           </div>
         </div>
 
-        {/* Filtro por tipo de módulo (solo se muestra cuando hay más de un tipo) */}
+        {/* Filtro por tipo de módulo */}
         {availableTypes.length > 1 && (
-          <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-3">
-            <span className="mr-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              Tipo:
-            </span>
-            <button
-              type="button"
-              onClick={() => setSelectedType("ALL")}
-              className={cn(
-                "rounded-md border px-2.5 py-0.5 text-[11px] font-medium transition-colors",
-                selectedType === "ALL"
-                  ? "border-[#159F91] bg-[#EBF7F5] text-[#0F7E73]"
-                  : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-              )}
-            >
-              Todos
-            </button>
-            {availableTypes.map((type) => (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="mr-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                Tipo:
+              </span>
               <button
-                key={type}
                 type="button"
-                onClick={() => setSelectedType(type)}
+                onClick={() => setSelectedType("ALL")}
                 className={cn(
                   "rounded-md border px-2.5 py-0.5 text-[11px] font-medium transition-colors",
-                  selectedType === type
+                  selectedType === "ALL"
                     ? "border-[#159F91] bg-[#EBF7F5] text-[#0F7E73]"
                     : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
                 )}
               >
-                {MODULE_TYPE_LABELS[type]}
+                Todos
               </button>
-            ))}
+              {availableTypes.map((type) => (
+                <button
+                  key={type}
+                  type="button"
+                  onClick={() => setSelectedType(type)}
+                  className={cn(
+                    "rounded-md border px-2.5 py-0.5 text-[11px] font-medium transition-colors",
+                    selectedType === type
+                      ? "border-[#159F91] bg-[#EBF7F5] text-[#0F7E73]"
+                      : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                  )}
+                >
+                  {MODULE_TYPE_LABELS[type]}
+                </button>
+              ))}
+            </div>
+
+            {modules.length > 1 && (
+              <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
+                <GripVertical className="h-3.5 w-3.5" />
+                Arrastra las tarjetas para reordenar
+              </span>
+            )}
           </div>
         )}
       </div>
 
-      {/* Catálogo de Tarjetas de Módulos */}
+      {/* Catálogo de Tarjetas de Módulos (Drag & Drop) */}
       {modules.length === 0 ? (
         <Card className="border-dashed">
           <CardContent className="flex flex-col items-center justify-center py-16 text-center">
@@ -320,22 +420,62 @@ export function DashboardWorkspace({
           {filteredModules.map((mod) => {
             const Icon = getIconByName(mod.icon);
             const styles = TYPE_STYLES[mod.module_type] ?? TYPE_STYLES.POWERBI;
+            const isDragging = draggedId === mod.id;
+            const isDragOver = dragOverId === mod.id && draggedId !== mod.id;
 
             return (
               <Card
                 key={mod.id}
-                className="group flex flex-col justify-between border-slate-200/90 transition-all hover:border-[#159F91]/40 hover:shadow-md"
+                draggable={modules.length > 1}
+                onDragStart={(e) => {
+                  setDraggedId(mod.id);
+                  e.dataTransfer.effectAllowed = "move";
+                  e.dataTransfer.setData("text/plain", mod.id);
+                }}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = "move";
+                  if (dragOverId !== mod.id) setDragOverId(mod.id);
+                }}
+                onDragLeave={() => {
+                  if (dragOverId === mod.id) setDragOverId(null);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  handleDropOnModule(mod.id);
+                }}
+                onDragEnd={() => {
+                  setDraggedId(null);
+                  setDragOverId(null);
+                }}
+                className={cn(
+                  "group flex flex-col justify-between border-slate-200/90 transition-all hover:border-[#159F91]/40 hover:shadow-md",
+                  modules.length > 1 && "cursor-grab active:cursor-grabbing",
+                  isDragging && "opacity-45 scale-[0.98]",
+                  isDragOver &&
+                    "border-[#159F91] ring-2 ring-[#159F91]/35 bg-[#EBF7F5]/30"
+                )}
               >
                 <CardContent className="flex h-full flex-col justify-between p-6">
                   <div className="space-y-3.5">
                     <div className="flex items-start justify-between gap-2">
-                      <div
-                        className={cn(
-                          "flex h-10 w-10 items-center justify-center rounded-lg border",
-                          styles.iconBg
+                      <div className="flex items-center gap-2">
+                        {modules.length > 1 && (
+                          <span
+                            title="Arrastra para cambiar el orden"
+                            className="-ml-1.5 rounded p-0.5 text-slate-300 transition-colors group-hover:text-slate-500"
+                          >
+                            <GripVertical className="h-4 w-4" />
+                          </span>
                         )}
-                      >
-                        <Icon className="h-5 w-5" />
+                        <div
+                          className={cn(
+                            "flex h-10 w-10 items-center justify-center rounded-lg border",
+                            styles.iconBg
+                          )}
+                        >
+                          <Icon className="h-5 w-5" />
+                        </div>
                       </div>
 
                       <div className="flex items-center gap-1.5">
@@ -378,7 +518,7 @@ export function DashboardWorkspace({
                           {mod.category}
                         </span>
                       </div>
-                      <h2 className="mt-0.5 text-base font-semibold text-[#0D1B2A] group-hover:text-[#0F7E73] transition-colors">
+                      <h2 className="mt-0.5 text-base font-semibold text-[#0D1B2A] transition-colors group-hover:text-[#0F7E73]">
                         {mod.name}
                       </h2>
                       <p className="mt-1.5 line-clamp-3 text-sm leading-relaxed text-slate-600">
@@ -400,12 +540,18 @@ export function DashboardWorkspace({
                       className="w-full bg-[#0D1B2A] text-white hover:bg-[#159F91]"
                     >
                       {mod.module_type === "HTML" ? (
-                        <a href={`/intranet/modulos/${mod.slug}`}>
+                        <a
+                          draggable={false}
+                          href={`/intranet/modulos/${mod.slug}`}
+                        >
                           Abrir módulo
                           <ArrowUpRight className="h-4 w-4" />
                         </a>
                       ) : (
-                        <Link href={`/intranet/modulos/${mod.slug}`}>
+                        <Link
+                          draggable={false}
+                          href={`/intranet/modulos/${mod.slug}`}
+                        >
                           Abrir módulo
                           <ArrowUpRight className="h-4 w-4" />
                         </Link>
