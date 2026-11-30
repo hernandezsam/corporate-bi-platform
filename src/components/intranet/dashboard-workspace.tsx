@@ -1,20 +1,22 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertCircle,
   ArrowUpRight,
+  Building2,
   Calendar,
   Check,
+  Eye,
   FolderOpen,
   GripVertical,
   Loader2,
   Search,
   Star,
 } from "lucide-react";
-import type { Profile } from "@/types/database";
+import type { Organization, Profile } from "@/types/database";
 import {
   MODULE_TYPE_LABELS,
   type ModuleCatalogItem,
@@ -28,9 +30,14 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/alert";
 
+type OrgOption = Pick<Organization, "id" | "name" | "slug" | "active">;
+
 interface DashboardWorkspaceProps {
   profile: Profile;
   initialModules: ModuleCatalogItem[];
+  organizations?: OrgOption[];
+  selectedOrgId?: string;
+  selectedOrganization?: OrgOption | null;
   forbiddenNotice?: boolean;
 }
 
@@ -63,10 +70,34 @@ const TYPE_STYLES: Record<
 export function DashboardWorkspace({
   profile,
   initialModules,
+  organizations = [],
+  selectedOrgId = "ALL",
+  selectedOrganization = null,
   forbiddenNotice = false,
 }: DashboardWorkspaceProps) {
   const router = useRouter();
   const [modules, setModules] = useState<ModuleCatalogItem[]>(initialModules);
+  const [switchingOrg, setSwitchingOrg] = useState(false);
+
+  useEffect(() => {
+    setModules(initialModules);
+  }, [initialModules]);
+
+  async function handleSelectOrg(orgId: string) {
+    setSwitchingOrg(true);
+    try {
+      const res = await fetch("/api/admin/active-organization", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ organization_id: orgId }),
+      });
+      if (res.ok) {
+        router.refresh();
+      }
+    } finally {
+      setSwitchingOrg(false);
+    }
+  }
   const [search, setSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string>("Todas");
   const [selectedType, setSelectedType] = useState<string>("ALL");
@@ -229,12 +260,39 @@ export function DashboardWorkspace({
           </h1>
           <p className="mt-1 text-sm text-slate-500">
             {profile.role === "ADMIN"
-              ? "Acceda al catálogo completo de informes Power BI, aplicaciones financieras y herramientas corporativas, o arrastre las tarjetas para cambiar el orden global."
-              : "Seleccione un módulo autorizado para abrirlo o arrastre las tarjetas para personalizar su orden."}
+              ? selectedOrganization
+                ? `Previsualizando exactamente los módulos asignados a la empresa ${selectedOrganization.name}.`
+                : "Acceda al catálogo completo de informes Power BI, aplicaciones financieras y herramientas corporativas, o arrastre las tarjetas para cambiar el orden global."
+              : `Seleccione un módulo autorizado para ${profile.organization_name || "su empresa"} o arrastre las tarjetas para personalizar su orden.`}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {profile.role === "ADMIN" && organizations.length > 0 && (
+            <div className="flex items-center gap-2 rounded-lg border border-[#159F91]/35 bg-white px-2.5 py-1 shadow-sm">
+              <Building2 className="h-3.5 w-3.5 text-[#159F91]" />
+              <span className="text-[11px] font-semibold text-slate-500">
+                Empresa:
+              </span>
+              <select
+                aria-label="Seleccionar empresa para revisar módulos"
+                disabled={switchingOrg}
+                value={selectedOrgId}
+                onChange={(e) => handleSelectOrg(e.target.value)}
+                className="h-7 rounded border-0 bg-transparent pr-2 text-xs font-semibold text-[#0D1B2A] focus:outline-none"
+              >
+                <option value="ALL">Todas las empresas (Vista global)</option>
+                {organizations.map((org) => (
+                  <option key={org.id} value={org.id}>
+                    {org.name} {!org.active ? "(Suspendida)" : ""}
+                  </option>
+                ))}
+              </select>
+              {switchingOrg && (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#159F91]" />
+              )}
+            </div>
+          )}
           {orderStatus === "saving" && (
             <Badge
               variant="outline"
@@ -277,6 +335,36 @@ export function DashboardWorkspace({
           )}
         </div>
       </div>
+
+      {profile.role === "ADMIN" && selectedOrganization && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#159F91]/35 bg-[#EBF7F5]/75 px-4 py-3 text-xs text-[#0D1B2A]">
+          <div className="flex items-center gap-2">
+            <Eye className="h-4 w-4 shrink-0 text-[#159F91]" />
+            <span>
+              Revisando módulos asignados a{" "}
+              <strong>{selectedOrganization.name}</strong> ({modules.length}{" "}
+              {modules.length === 1 ? "módulo" : "módulos"}). Al abrir{" "}
+              <strong>Findex CRM</strong> entrarás directamente al entorno de
+              esta empresa.
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button asChild variant="outline" size="sm" className="h-7 bg-white text-xs">
+              <Link href="/admin/empresas">Gestionar módulos</Link>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={switchingOrg}
+              onClick={() => handleSelectOrg("ALL")}
+              className="h-7 border-[#159F91]/40 bg-white text-xs text-[#0F7E73] hover:bg-white/90"
+            >
+              Volver a vista global
+            </Button>
+          </div>
+        </div>
+      )}
 
       {/* Buscador y filtros */}
       <div className="space-y-3 rounded-xl border border-slate-200/80 bg-white p-4 shadow-sm">
@@ -386,12 +474,20 @@ export function DashboardWorkspace({
               <FolderOpen className="h-6 w-6" />
             </div>
             <h2 className="mt-4 text-base font-semibold text-slate-900">
-              No tiene módulos asignados
+              {selectedOrganization
+                ? `La empresa "${selectedOrganization.name}" no tiene módulos asignados`
+                : "No tiene módulos asignados"}
             </h2>
             <p className="mt-1 max-w-md text-sm text-slate-500">
-              Actualmente su perfil no cuenta con módulos activos asignados.
-              Solicite acceso a su administrador corporativo.
+              {selectedOrganization
+                ? "Asigne módulos a esta empresa desde Administración → Empresas para que sus usuarios puedan visualizarlos."
+                : "Actualmente su perfil no cuenta con módulos activos asignados. Solicite acceso a su administrador corporativo."}
             </p>
+            {selectedOrganization && (
+              <Button asChild size="sm" className="mt-4">
+                <Link href="/admin/empresas">Asignar módulos a esta empresa</Link>
+              </Button>
+            )}
           </CardContent>
         </Card>
       ) : filteredModules.length === 0 ? (

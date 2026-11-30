@@ -9,12 +9,15 @@ import { canUserAccessModule } from "@/services/permissions.service";
 
 /**
  * Metadatos mínimos de módulos autorizados para el sidebar (sin source_url).
+ * Si previewOrgId se proporciona (solo ADMIN), filtra estrictamente a los módulos
+ * asignados a esa empresa en public.organization_modules.
  */
 export async function getAuthorizedSidebarModules(
-  userId?: string
+  userId?: string,
+  previewOrgId?: string | null
 ): Promise<SidebarModuleItem[]> {
   const supabase = await createServerSupabaseClient();
-  const [{ data }, customOrderRes] = await Promise.all([
+  const [{ data }, customOrderRes, previewOrgModsRes] = await Promise.all([
     supabase
       .from("modules")
       .select("id, name, slug, icon, category, module_type, sort_order")
@@ -27,13 +30,24 @@ export async function getAuthorizedSidebarModules(
           .select("module_id, sort_order")
           .eq("user_id", userId)
       : Promise.resolve({ data: null }),
+    previewOrgId
+      ? supabase
+          .from("organization_modules")
+          .select("module_id")
+          .eq("organization_id", previewOrgId)
+      : Promise.resolve({ data: null }),
   ]);
+
+  const previewSet = previewOrgId
+    ? new Set((previewOrgModsRes.data ?? []).map((r) => r.module_id))
+    : null;
 
   const orderMap = new Map(
     (customOrderRes.data ?? []).map((row) => [row.module_id, row.sort_order])
   );
 
   return ((data as SidebarModuleItem[]) ?? [])
+    .filter((m) => (previewSet ? previewSet.has(m.id) : true))
     .map((m) => ({
       ...m,
       sort_order: orderMap.get(m.id) ?? m.sort_order,
@@ -47,32 +61,49 @@ export async function getAuthorizedSidebarModules(
 /**
  * Catálogo de módulos activos autorizados para el usuario con estado de favoritos
  * y orden personalizado (si existe) o global.
+ * Si previewOrgId se proporciona (solo ADMIN), filtra estrictamente a los módulos
+ * asignados a esa empresa en public.organization_modules.
  * No incluye source_url en el catálogo principal (mínimo privilegio en payload RSC).
  */
 export async function getAuthorizedCatalogModules(
-  userId: string
+  userId: string,
+  previewOrgId?: string | null
 ): Promise<ModuleCatalogItem[]> {
   const supabase = await createServerSupabaseClient();
 
-  const [{ data: modules }, { data: userLinks }, { data: customOrder }] =
-    await Promise.all([
-      supabase
-        .from("modules")
-        .select(
-          "id, name, slug, description, category_id, category, module_type, render_mode, icon, thumbnail_url, sort_order, active, updated_at"
-        )
-        .eq("active", true)
-        .order("sort_order", { ascending: true })
-        .order("name", { ascending: true }),
-      supabase
-        .from("user_modules")
-        .select("module_id, is_favorite")
-        .eq("user_id", userId),
-      supabase
-        .from("user_module_order")
-        .select("module_id, sort_order")
-        .eq("user_id", userId),
-    ]);
+  const [
+    { data: modules },
+    { data: userLinks },
+    { data: customOrder },
+    previewOrgModsRes,
+  ] = await Promise.all([
+    supabase
+      .from("modules")
+      .select(
+        "id, name, slug, description, category_id, category, module_type, render_mode, icon, thumbnail_url, sort_order, active, updated_at"
+      )
+      .eq("active", true)
+      .order("sort_order", { ascending: true })
+      .order("name", { ascending: true }),
+    supabase
+      .from("user_modules")
+      .select("module_id, is_favorite")
+      .eq("user_id", userId),
+    supabase
+      .from("user_module_order")
+      .select("module_id, sort_order")
+      .eq("user_id", userId),
+    previewOrgId
+      ? supabase
+          .from("organization_modules")
+          .select("module_id")
+          .eq("organization_id", previewOrgId)
+      : Promise.resolve({ data: null }),
+  ]);
+
+  const previewSet = previewOrgId
+    ? new Set((previewOrgModsRes.data ?? []).map((r) => r.module_id))
+    : null;
 
   const favSet = new Set(
     (userLinks ?? [])
@@ -85,6 +116,7 @@ export async function getAuthorizedCatalogModules(
   );
 
   return ((modules ?? []) as Omit<ModuleCatalogItem, "is_favorite">[])
+    .filter((m) => (previewSet ? previewSet.has(m.id) : true))
     .map((m) => ({
       ...m,
       sort_order: orderMap.get(m.id) ?? m.sort_order,

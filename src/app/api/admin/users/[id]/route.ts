@@ -118,6 +118,36 @@ export async function PATCH(request: Request, context: RouteContext) {
           { status: isRoleConstraint ? 400 : 500 }
         );
       }
+
+      // Si se cambia de empresa a un usuario no-ADMIN, limpiar asignaciones individuales
+      // de módulos que pertenezcan exclusivamente a otras empresas.
+      if (organization_id !== undefined && role !== "ADMIN") {
+        const [{ data: otherOrgMods }, { data: ownOrgMods }] = await Promise.all([
+          admin
+            .from("organization_modules")
+            .select("module_id")
+            .neq("organization_id", organization_id),
+          admin
+            .from("organization_modules")
+            .select("module_id")
+            .eq("organization_id", organization_id),
+        ]);
+        const ownSet = new Set((ownOrgMods ?? []).map((r) => r.module_id));
+        const forbiddenModIds = Array.from(
+          new Set(
+            (otherOrgMods ?? [])
+              .map((r) => r.module_id)
+              .filter((mid) => !ownSet.has(mid))
+          )
+        );
+        if (forbiddenModIds.length > 0) {
+          await admin
+            .from("user_modules")
+            .delete()
+            .eq("user_id", id)
+            .in("module_id", forbiddenModIds);
+        }
+      }
     }
 
     // Sincronizar cambios con Supabase Auth (estado ban, metadata o contraseña)

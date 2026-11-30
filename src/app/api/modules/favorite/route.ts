@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getAuthenticatedProfile } from "@/lib/auth";
 import { isSameOriginRequest } from "@/lib/security";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { moduleFavoriteSchema } from "@/lib/validators";
 
 /**
@@ -53,10 +54,22 @@ export async function POST(request: Request) {
     }
 
     if (!data) {
-      // Si es ADMIN probando un módulo sin fila explícita en user_modules,
-      // creamos la asignación con is_favorite para guardar su preferencia.
-      if (session.profile.role === "ADMIN") {
-        const { error: upsertErr } = await supabase
+      // Si es ADMIN o el módulo está asignado vía organization_modules de su empresa,
+      // creamos el registro en user_modules para guardar su preferencia de favorito.
+      let authorizedViaOrg = session.profile.role === "ADMIN";
+      if (!authorizedViaOrg && session.profile.organization_id) {
+        const { data: orgLink } = await supabase
+          .from("organization_modules")
+          .select("id")
+          .eq("organization_id", session.profile.organization_id)
+          .eq("module_id", module_id)
+          .maybeSingle();
+        authorizedViaOrg = Boolean(orgLink);
+      }
+
+      if (authorizedViaOrg) {
+        const admin = createAdminSupabaseClient();
+        const { error: upsertErr } = await admin
           .from("user_modules")
           .upsert(
             {

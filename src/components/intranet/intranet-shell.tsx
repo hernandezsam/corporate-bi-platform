@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  Building2,
   ExternalLink,
   LayoutGrid,
   LogOut,
@@ -14,7 +15,7 @@ import {
   User,
   X,
 } from "lucide-react";
-import type { Profile } from "@/types/database";
+import type { Organization, Profile } from "@/types/database";
 import {
   MODULE_TYPE_LABELS,
   type SidebarModuleItem,
@@ -27,15 +28,23 @@ import { getIconByName } from "@/lib/icons";
 import { cn, getInitials } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/client";
 
+type OrgOption = Pick<Organization, "id" | "name" | "slug" | "active">;
+
 interface IntranetShellProps {
   profile: Profile;
   modules: SidebarModuleItem[];
+  organizations?: OrgOption[];
+  selectedOrgId?: string;
+  selectedOrganization?: OrgOption | null;
   children: React.ReactNode;
 }
 
 export function IntranetShell({
   profile,
   modules,
+  organizations = [],
+  selectedOrgId = "ALL",
+  selectedOrganization = null,
   children,
 }: IntranetShellProps) {
   const pathname = usePathname();
@@ -47,6 +56,23 @@ export function IntranetShell({
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [desktopCollapsed, setDesktopCollapsed] = useState(isModuleView);
   const [signingOut, setSigningOut] = useState(false);
+  const [switchingOrg, setSwitchingOrg] = useState(false);
+
+  async function handleSelectOrg(orgId: string) {
+    setSwitchingOrg(true);
+    try {
+      const res = await fetch("/api/admin/active-organization", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ organization_id: orgId }),
+      });
+      if (res.ok) {
+        router.refresh();
+      }
+    } finally {
+      setSwitchingOrg(false);
+    }
+  }
 
   // Al entrar a visualizar un módulo, colapsar sidebar automáticamente para maximizar área útil
   useEffect(() => {
@@ -138,8 +164,10 @@ export function IntranetShell({
         {/* Acceso rápido a módulos autorizados */}
         <div className="space-y-1">
           <div className="flex items-center justify-between px-3 pb-1">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              Mis Módulos
+            <p className="truncate text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              {selectedOrganization
+                ? `Módulos · ${selectedOrganization.name}`
+                : "Mis Módulos"}
             </p>
             <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-medium text-slate-300">
               {modules.length}
@@ -303,6 +331,37 @@ export function IntranetShell({
           </div>
 
           <div className="flex items-center gap-2">
+            {profile.role === "ADMIN" && organizations.length > 0 ? (
+              <div className="hidden items-center gap-1.5 md:flex">
+                <Building2 className="h-3.5 w-3.5 text-[#159F91]" />
+                <select
+                  aria-label="Revisar intranet por empresa"
+                  disabled={switchingOrg}
+                  value={selectedOrgId}
+                  onChange={(e) => handleSelectOrg(e.target.value)}
+                  className={cn(
+                    "max-w-[195px] rounded-md border border-[#159F91]/40 bg-[#EBF7F5] px-2 font-medium text-[#0F7E73]",
+                    isModuleView ? "h-7 text-[11px]" : "h-8 text-xs"
+                  )}
+                >
+                  <option value="ALL">Todas las empresas</option>
+                  {organizations.map((org) => (
+                    <option key={org.id} value={org.id}>
+                      {org.name} {!org.active ? "(Suspendida)" : ""}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : profile.organization_name ? (
+              <Badge
+                variant="outline"
+                className="hidden border-slate-200 bg-slate-50 text-[11px] font-medium text-[#0D1B2A] sm:inline-flex"
+              >
+                <Building2 className="mr-1 h-3 w-3 text-[#159F91]" />
+                {profile.organization_name}
+              </Badge>
+            ) : null}
+
             {profile.role === "ADMIN" && (
               <Button
                 asChild
