@@ -319,6 +319,21 @@ export function ModuleDetailEditor({
               <Badge variant="outline" className="text-xs">
                 {MODULE_TYPE_LABELS[mod.module_type]}
               </Badge>
+              {mod.is_shared ? (
+                <Badge
+                  variant="outline"
+                  className="border-[#159F91]/40 bg-[#EBF7F5] text-xs font-semibold text-[#0F7E73]"
+                >
+                  Multi-Empresa
+                </Badge>
+              ) : mod.organization_name ? (
+                <Badge
+                  variant="outline"
+                  className="border-slate-200 bg-slate-50 text-xs font-medium text-slate-700"
+                >
+                  Empresa: {mod.organization_name}
+                </Badge>
+              ) : null}
             </div>
             <p className="text-xs text-slate-500">
               Slug: <span className="font-mono">{mod.slug}</span> · Actualizado:{" "}
@@ -809,8 +824,9 @@ export function ModuleDetailEditor({
               Usuarios con acceso ({assignedUserIds.length} / {users.length})
             </CardTitle>
             <CardDescription>
-              Marque los usuarios autorizados para este módulo. Los cambios se
-              aplican de inmediato en PostgreSQL (RLS).
+              {mod.is_shared
+                ? "Módulo compartido multi-empresa. Marque los usuarios autorizados (sus datos siempre quedan aislados por empresa en PostgreSQL RLS)."
+                : `Módulo exclusivo de ${mod.organization_name || "su empresa"}. Solo se muestran usuarios pertenecientes a esta empresa.`}
             </CardDescription>
           </CardHeader>
           <CardContent className="max-h-[540px] space-y-2 overflow-y-auto">

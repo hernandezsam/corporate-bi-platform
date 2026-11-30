@@ -103,7 +103,21 @@ export async function PATCH(request: Request, context: RouteContext) {
 
     let moduleIds: string[] | undefined = undefined;
     if (parsed.data.module_ids !== undefined) {
-      moduleIds = Array.from(new Set(parsed.data.module_ids));
+      const requestedIds = Array.from(new Set(parsed.data.module_ids));
+      // Solo se pueden habilitar a esta empresa módulos compartidos (ej. Findex CRM)
+      // o módulos cuya empresa dueña sea exactamente esta organización.
+      if (requestedIds.length > 0) {
+        const { data: validMods } = await admin
+          .from("modules")
+          .select("id, is_shared, organization_id")
+          .in("id", requestedIds);
+        moduleIds = (validMods ?? [])
+          .filter((m) => m.is_shared || m.organization_id === id)
+          .map((m) => m.id);
+      } else {
+        moduleIds = [];
+      }
+
       await admin
         .from("organization_modules")
         .delete()

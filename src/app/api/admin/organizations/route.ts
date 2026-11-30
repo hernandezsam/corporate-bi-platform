@@ -126,16 +126,26 @@ export async function POST(request: Request) {
       );
     }
 
-    // Asignar módulos iniciales a la empresa si se seleccionaron
+    // Asignar solo módulos compartidos (ej. Findex CRM) al crear una empresa nueva
+    let assignedModuleIds: string[] = [];
     if (module_ids.length > 0) {
-      const rows = Array.from(new Set(module_ids)).map((moduleId) => ({
-        organization_id: org.id,
-        module_id: moduleId,
-        assigned_by: auth.session.userId,
-      }));
-      await admin
-        .from("organization_modules")
-        .upsert(rows, { onConflict: "organization_id,module_id" });
+      const { data: validMods } = await admin
+        .from("modules")
+        .select("id")
+        .in("id", Array.from(new Set(module_ids)))
+        .eq("is_shared", true);
+
+      assignedModuleIds = (validMods ?? []).map((m) => m.id);
+      if (assignedModuleIds.length > 0) {
+        const rows = assignedModuleIds.map((moduleId) => ({
+          organization_id: org.id,
+          module_id: moduleId,
+          assigned_by: auth.session.userId,
+        }));
+        await admin
+          .from("organization_modules")
+          .upsert(rows, { onConflict: "organization_id,module_id" });
+      }
     }
 
     await logAdminAction({
@@ -144,7 +154,7 @@ export async function POST(request: Request) {
       action: "organization.create",
       targetType: "organization",
       targetId: org.id,
-      metadata: { name, slug, modules_count: module_ids.length },
+      metadata: { name, slug, modules_count: assignedModuleIds.length },
     });
 
     return NextResponse.json(
@@ -152,8 +162,8 @@ export async function POST(request: Request) {
         organization: {
           ...org,
           users_count: 0,
-          assigned_module_ids: module_ids,
-          assigned_modules_count: module_ids.length,
+          assigned_module_ids: assignedModuleIds,
+          assigned_modules_count: assignedModuleIds.length,
         },
       },
       { status: 201 }

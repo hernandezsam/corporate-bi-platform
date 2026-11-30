@@ -29,6 +29,7 @@ export default async function AdminModuloDetailPage({
     { data: categories },
     { data: users },
     { data: assignments },
+    { data: organizations },
     allowedHosts,
   ] = await Promise.all([
     supabase.from("modules").select("*").eq("id", id).maybeSingle(),
@@ -42,6 +43,7 @@ export default async function AdminModuloDetailPage({
       .select("*")
       .order("full_name", { ascending: true }),
     supabase.from("user_modules").select("user_id").eq("module_id", id),
+    supabase.from("organizations").select("id, name"),
     getAllAllowedHosts(),
   ]);
 
@@ -49,12 +51,36 @@ export default async function AdminModuloDetailPage({
     notFound();
   }
 
+  const orgNameMap = new Map(
+    (organizations ?? []).map((o) => [o.id as string, o.name as string])
+  );
+
+  const enrichedModule: CorporateModule = {
+    ...(mod as CorporateModule),
+    organization_name: mod.organization_id
+      ? orgNameMap.get(mod.organization_id as string) ?? null
+      : null,
+  };
+
+  // Salvo módulos compartidos (Findex CRM), mostrar únicamente usuarios de la empresa propietaria
+  const scopedUsers = ((users as Profile[]) ?? []).filter((u) => {
+    if (enrichedModule.is_shared || !enrichedModule.organization_id) {
+      return true;
+    }
+    return u.organization_id === enrichedModule.organization_id;
+  });
+
+  const scopedUserIdSet = new Set(scopedUsers.map((u) => u.id));
+  const scopedAssignedIds = (assignments ?? [])
+    .map((a) => a.user_id as string)
+    .filter((uid) => scopedUserIdSet.has(uid));
+
   return (
     <ModuleDetailEditor
-      module={mod as CorporateModule}
+      module={enrichedModule}
       categories={(categories as Category[]) ?? []}
-      users={(users as Profile[]) ?? []}
-      initialAssignedUserIds={(assignments ?? []).map((a) => a.user_id)}
+      users={scopedUsers}
+      initialAssignedUserIds={scopedAssignedIds}
       adminProfile={adminProfile}
       initialAllowedHosts={allowedHosts}
     />

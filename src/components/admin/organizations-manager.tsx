@@ -475,42 +475,60 @@ export function OrganizationsManager({
               />
             </div>
 
-            {modules.length > 0 && (
-              <div className="space-y-2">
-                <Label>
-                  Módulos habilitados para toda la empresa (opcional)
-                </Label>
-                <p className="text-[11px] text-slate-500">
-                  Todos los usuarios activos de esta empresa tendrán acceso
-                  automático a los módulos marcados (incluyendo Findex CRM
-                  aislado para esta empresa).
-                </p>
-                <div className="max-h-48 space-y-2 overflow-y-auto rounded-lg border border-slate-200 p-3">
-                  {modules.map((mod) => {
-                    const checked = form.module_ids.includes(mod.id);
-                    return (
-                      <label
-                        key={mod.id}
-                        className="flex cursor-pointer items-center gap-2.5 text-sm"
-                      >
-                        <Checkbox
-                          checked={checked}
-                          onCheckedChange={(val) =>
-                            toggleModule(mod.id, Boolean(val))
-                          }
-                        />
-                        <span className="flex-1 truncate text-slate-800">
-                          {mod.name}
-                        </span>
-                        <span className="text-[11px] text-slate-400">
-                          {MODULE_TYPE_LABELS[mod.module_type]} · {mod.category}
-                        </span>
-                      </label>
-                    );
-                  })}
+            {modules.length > 0 && (() => {
+              const eligibleModules = modules.filter((mod) =>
+                editingOrg
+                  ? mod.is_shared || mod.organization_id === editingOrg.id
+                  : mod.is_shared
+              );
+              return (
+                <div className="space-y-2">
+                  <Label>
+                    Módulos habilitados para esta empresa
+                  </Label>
+                  <p className="text-[11px] text-slate-500">
+                    Cada empresa solo puede activar módulos compartidos (como{" "}
+                    <strong>Findex CRM</strong>) y sus propios módulos exclusivos.
+                    Para replicar un módulo de otra empresa, use{" "}
+                    <strong>Copiar a otra empresa</strong> en Administración →
+                    Módulos.
+                  </p>
+                  {eligibleModules.length === 0 ? (
+                    <p className="rounded-lg border border-dashed border-slate-200 p-3 text-xs text-slate-500">
+                      Esta empresa aún no tiene módulos exclusivos creados.
+                    </p>
+                  ) : (
+                    <div className="max-h-48 space-y-2 overflow-y-auto rounded-lg border border-slate-200 p-3">
+                      {eligibleModules.map((mod) => {
+                        const checked = form.module_ids.includes(mod.id);
+                        return (
+                          <label
+                            key={mod.id}
+                            className="flex cursor-pointer items-center gap-2.5 text-sm"
+                          >
+                            <Checkbox
+                              checked={checked}
+                              onCheckedChange={(val) =>
+                                toggleModule(mod.id, Boolean(val))
+                              }
+                            />
+                            <span className="flex-1 truncate text-slate-800">
+                              {mod.name}
+                            </span>
+                            <span className="text-[11px] text-slate-400">
+                              {mod.is_shared
+                                ? "Multi-Empresa"
+                                : MODULE_TYPE_LABELS[mod.module_type]}{" "}
+                              · {mod.category}
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
-              </div>
-            )}
+              );
+            })()}
 
             <DialogFooter>
               <Button

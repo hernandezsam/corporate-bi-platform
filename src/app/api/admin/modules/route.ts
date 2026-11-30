@@ -25,6 +25,7 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const typeFilter = searchParams.get("type");
   const categoryId = searchParams.get("category_id");
+  const orgIdFilter = searchParams.get("organization_id");
 
   const supabase = await createServerSupabaseClient();
   let modulesQuery = supabase
@@ -39,12 +40,23 @@ export async function GET(request: Request) {
   if (categoryId && categoryId !== "ALL") {
     modulesQuery = modulesQuery.eq("category_id", categoryId);
   }
+  if (orgIdFilter && orgIdFilter !== "ALL") {
+    if (orgIdFilter === "SHARED") {
+      modulesQuery = modulesQuery.eq("is_shared", true);
+    } else {
+      modulesQuery = modulesQuery.eq("organization_id", orgIdFilter);
+    }
+  }
 
-  const [{ data: modules, error: mErr }, { data: assignments, error: aErr }] =
-    await Promise.all([
-      modulesQuery,
-      supabase.from("user_modules").select("module_id, user_id"),
-    ]);
+  const [
+    { data: modules, error: mErr },
+    { data: assignments, error: aErr },
+    { data: orgs },
+  ] = await Promise.all([
+    modulesQuery,
+    supabase.from("user_modules").select("module_id, user_id"),
+    supabase.from("organizations").select("id, name"),
+  ]);
 
   if (mErr || aErr) {
     return NextResponse.json(
@@ -53,6 +65,7 @@ export async function GET(request: Request) {
     );
   }
 
+  const orgMap = new Map((orgs ?? []).map((o) => [o.id, o.name]));
   const map = new Map<string, string[]>();
   for (const row of assignments ?? []) {
     const list = map.get(row.module_id) ?? [];
@@ -64,6 +77,9 @@ export async function GET(request: Request) {
     const ids = map.get(m.id) ?? [];
     return {
       ...m,
+      organization_name: m.is_shared
+        ? null
+        : (m.organization_id ? orgMap.get(m.organization_id) ?? null : null),
       assigned_user_ids: ids,
       assigned_users_count: ids.length,
     };
@@ -199,6 +215,39 @@ export async function POST(request: Request) {
     const isInternalApp =
       parsed.data.module_type === "APP" || parsed.data.module_type === "TOOL";
 
+    // Resolver empresa propietaria (todos los módulos nuevos son únicos por empresa)
+    let ownerOrgId = parsed.data.organization_id || null;
+    let ownerOrgName = "Findex";
+    if (ownerOrgId) {
+      const { data: orgRow } = await supabase
+        .from("organizations")
+        .select("id, name")
+        .eq("id", ownerOrgId)
+        .maybeSingle();
+      if (!orgRow) {
+        return NextResponse.json(
+          { error: "La empresa seleccionada para el módulo no existe." },
+          { status: 400 }
+        );
+      }
+      ownerOrgName = orgRow.name;
+    } else {
+      const { data: defaultOrg } = await supabase
+        .from("organizations")
+        .select("id, name")
+        .eq("slug", "findex")
+        .maybeSingle();
+      ownerOrgId = defaultOrg?.id ?? null;
+      ownerOrgName = defaultOrg?.name ?? "Findex";
+    }
+
+    if (!ownerOrgId) {
+      return NextResponse.json(
+        { error: "Debe seleccionar una empresa propietaria para el módulo." },
+        { status: 400 }
+      );
+    }
+
     const payload = {
       name: parsed.data.name,
       slug: finalSlug,
@@ -213,6 +262,8 @@ export async function POST(request: Request) {
       config: parsed.data.config || {},
       sort_order: parsed.data.sort_order,
       active: parsed.data.active,
+      is_shared: false,
+      organization_id: ownerOrgId,
     };
 
     const { data, error } = await supabase
@@ -228,6 +279,16 @@ export async function POST(request: Request) {
           : "No fue posible crear el módulo.";
       return NextResponse.json({ error: msg }, { status: error.code === "23505" ? 409 : 500 });
     }
+
+    // Vincular automáticamente el módulo a su empresa propietaria
+    await supabase.from("organization_modules").upsert(
+      {
+        organization_id: ownerOrgId,
+        module_id: data.id,
+        assigned_by: auth.session.userId,
+      },
+      { onConflict: "organization_id,module_id" }
+    );
 
     const assignedUserIds = parsed.data.user_ids ?? [];
     if (assignedUserIds.length > 0) {
@@ -252,6 +313,7 @@ export async function POST(request: Request) {
         slug: data.slug,
         module_type: data.module_type,
         category: data.category,
+        organization_id: ownerOrgId,
         assigned_users_count: assignedUserIds.length,
       },
     });
@@ -260,6 +322,7 @@ export async function POST(request: Request) {
       {
         module: {
           ...data,
+          organization_name: ownerOrgName,
           assigned_user_ids: assignedUserIds,
           assigned_users_count: assignedUserIds.length,
         },

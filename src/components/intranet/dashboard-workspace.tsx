@@ -9,6 +9,8 @@ import {
   Building2,
   Calendar,
   Check,
+  CheckCircle2,
+  Copy,
   Eye,
   FolderOpen,
   GripVertical,
@@ -29,6 +31,15 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/alert";
+import { Label } from "@/components/ui/label";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 
 type OrgOption = Pick<Organization, "id" | "name" | "slug" | "active">;
 
@@ -110,6 +121,68 @@ export function DashboardWorkspace({
   const [orderStatus, setOrderStatus] = useState<
     "idle" | "saving" | "saved" | "error"
   >("idle");
+
+  // Estado de Copia Rápida de Módulo (solo ADMIN)
+  const [cloningMod, setCloningMod] = useState<ModuleCatalogItem | null>(null);
+  const [cloneTargetOrgId, setCloneTargetOrgId] = useState<string>("");
+  const [cloneName, setCloneName] = useState<string>("");
+  const [cloning, setCloning] = useState(false);
+  const [cloneFeedback, setCloneFeedback] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
+
+  function openCloneDialog(mod: ModuleCatalogItem) {
+    const firstOtherOrg =
+      organizations.find((o) => o.id !== mod.organization_id)?.id ?? "";
+    setCloneFeedback(null);
+    setCloningMod(mod);
+    setCloneTargetOrgId(firstOtherOrg);
+    setCloneName(mod.name);
+  }
+
+  async function handleCloneModule(e: React.FormEvent) {
+    e.preventDefault();
+    if (!cloningMod || !cloneTargetOrgId) return;
+    setCloning(true);
+    setCloneFeedback(null);
+    try {
+      const res = await fetch(`/api/admin/modules/${cloningMod.id}/clone`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          target_organization_id: cloneTargetOrgId,
+          name: cloneName.trim() || cloningMod.name,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setCloneFeedback({
+          type: "error",
+          text: data.error || "No fue posible copiar el módulo.",
+        });
+        return;
+      }
+
+      const targetOrgName =
+        organizations.find((o) => o.id === cloneTargetOrgId)?.name ||
+        data.module?.organization_name ||
+        "la empresa destino";
+      setCloningMod(null);
+      setCloneFeedback({
+        type: "success",
+        text: `Módulo "${data.module?.name || cloneName}" copiado correctamente a ${targetOrgName}.`,
+      });
+      router.refresh();
+    } catch {
+      setCloneFeedback({
+        type: "error",
+        text: "Error de conexión al copiar el módulo.",
+      });
+    } finally {
+      setCloning(false);
+    }
+  }
 
   const categories = useMemo(() => {
     const unique = Array.from(
@@ -249,6 +322,19 @@ export function DashboardWorkspace({
             No cuenta con permisos de administrador para acceder a la sección
             solicitada.
           </span>
+        </Alert>
+      )}
+
+      {cloneFeedback && (
+        <Alert
+          variant={cloneFeedback.type === "success" ? "success" : "destructive"}
+        >
+          {cloneFeedback.type === "success" ? (
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+          ) : (
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          )}
+          <span>{cloneFeedback.text}</span>
         </Alert>
       )}
 
@@ -581,6 +667,19 @@ export function DashboardWorkspace({
                         >
                           {MODULE_TYPE_LABELS[mod.module_type]}
                         </Badge>
+                        {profile.role === "ADMIN" &&
+                          !mod.is_shared &&
+                          organizations.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => openCloneDialog(mod)}
+                              title="Copiar módulo a otra empresa"
+                              aria-label={`Copiar ${mod.name} a otra empresa`}
+                              className="rounded-md p-1 text-slate-400 transition-colors hover:bg-slate-100 hover:text-[#159F91]"
+                            >
+                              <Copy className="h-3.5 w-3.5" />
+                            </button>
+                          )}
                         <button
                           type="button"
                           onClick={() => toggleFavorite(mod)}
@@ -609,10 +708,22 @@ export function DashboardWorkspace({
                     </div>
 
                     <div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="text-[11px] font-medium text-slate-400">
                           {mod.category}
                         </span>
+                        {profile.role === "ADMIN" && !selectedOrganization && (
+                          mod.is_shared ? (
+                            <span className="inline-flex items-center rounded-full border border-[#159F91]/35 bg-[#EBF7F5] px-2 py-0.5 text-[10px] font-semibold text-[#0F7E73]">
+                              Multi-Empresa
+                            </span>
+                          ) : mod.organization_name ? (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-medium text-slate-600">
+                              <Building2 className="h-2.5 w-2.5 text-slate-400" />
+                              {mod.organization_name}
+                            </span>
+                          ) : null
+                        )}
                       </div>
                       <h2 className="mt-0.5 text-base font-semibold text-[#0D1B2A] transition-colors group-hover:text-[#0F7E73]">
                         {mod.name}
@@ -659,6 +770,94 @@ export function DashboardWorkspace({
             );
           })}
         </div>
+      )}
+
+      {/* Modal rápido Copiar Módulo a otra empresa (solo ADMIN) */}
+      {profile.role === "ADMIN" && (
+        <Dialog
+          open={Boolean(cloningMod)}
+          onOpenChange={(open) => !open && setCloningMod(null)}
+        >
+          <DialogContent className="max-w-lg">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <Copy className="h-4 w-4 text-[#159F91]" />
+                Copiar módulo a otra empresa
+              </DialogTitle>
+              <DialogDescription>
+                Se creará una copia independiente de{" "}
+                <strong>{cloningMod?.name}</strong> (origen:{" "}
+                <strong>
+                  {cloningMod?.organization_name ||
+                    organizations.find(
+                      (o) => o.id === cloningMod?.organization_id
+                    )?.name ||
+                    "Findex"}
+                </strong>
+                ) para la empresa de destino seleccionada.
+              </DialogDescription>
+            </DialogHeader>
+
+            <form onSubmit={handleCloneModule} className="space-y-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="dash-clone-org">Empresa de destino *</Label>
+                <select
+                  id="dash-clone-org"
+                  required
+                  value={cloneTargetOrgId}
+                  onChange={(e) => setCloneTargetOrgId(e.target.value)}
+                  className="flex h-10 w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#159F91] focus:outline-none focus:ring-2 focus:ring-[#159F91]/20"
+                >
+                  {organizations
+                    .filter((o) => o.id !== cloningMod?.organization_id)
+                    .map((org) => (
+                      <option key={org.id} value={org.id}>
+                        {org.name}
+                        {!org.active ? " (Suspendida)" : ""}
+                      </option>
+                    ))}
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="dash-clone-name">Nombre de la copia *</Label>
+                <Input
+                  id="dash-clone-name"
+                  required
+                  value={cloneName}
+                  onChange={(e) => setCloneName(e.target.value)}
+                  placeholder="Nombre del módulo en la empresa destino"
+                />
+                <p className="text-[11px] text-slate-500">
+                  La copia tendrá su propia URL, configuración independiente y
+                  quedará disponible de inmediato para la empresa destino.
+                </p>
+              </div>
+
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setCloningMod(null)}
+                  disabled={cloning}
+                >
+                  Cancelar
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={cloning || !cloneTargetOrgId || !cloneName.trim()}
+                >
+                  {cloning ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Copy className="h-4 w-4" />
+                  )}
+                  Copiar módulo
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
       )}
     </div>
   );

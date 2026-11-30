@@ -3,7 +3,7 @@ import { requireAdminUser } from "@/lib/auth";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { getAllAllowedHosts } from "@/services/hosts.service";
 import { ModulesManager } from "@/components/admin/modules-manager";
-import type { Category, Profile } from "@/types/database";
+import type { Category, Organization, Profile } from "@/types/database";
 import type { CorporateModule, ModuleWithAssignments } from "@/types/modules";
 
 export const metadata: Metadata = {
@@ -19,6 +19,7 @@ export default async function AdminModulosPage() {
     { data: categories },
     { data: profiles },
     { data: assignments },
+    { data: organizations },
     allowedHosts,
   ] = await Promise.all([
     supabase
@@ -36,8 +37,16 @@ export default async function AdminModulosPage() {
       .select("*")
       .order("full_name", { ascending: true }),
     supabase.from("user_modules").select("module_id, user_id"),
+    supabase
+      .from("organizations")
+      .select("*")
+      .order("name", { ascending: true }),
     getAllAllowedHosts(),
   ]);
+
+  const orgMap = new Map(
+    ((organizations as Organization[]) ?? []).map((o) => [o.id, o.name])
+  );
 
   const map = new Map<string, string[]>();
   for (const row of assignments ?? []) {
@@ -52,6 +61,9 @@ export default async function AdminModulosPage() {
     const ids = map.get(m.id) ?? [];
     return {
       ...m,
+      organization_name: m.is_shared
+        ? null
+        : (m.organization_id ? orgMap.get(m.organization_id) ?? null : null),
       assigned_user_ids: ids,
       assigned_users_count: ids.length,
     };
@@ -62,6 +74,7 @@ export default async function AdminModulosPage() {
       initialModules={enriched}
       categories={(categories as Category[]) ?? []}
       users={(profiles as Profile[]) ?? []}
+      organizations={(organizations as Organization[]) ?? []}
       initialAllowedHosts={allowedHosts}
     />
   );

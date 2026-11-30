@@ -262,6 +262,11 @@ const baseModuleObjectSchema = z.object({
   config: moduleConfigSchema.optional().default({}),
   sort_order: z.coerce.number().int().min(0).max(9999).default(0),
   active: z.boolean().default(true),
+  organization_id: z
+    .string()
+    .uuid("Seleccione una empresa válida.")
+    .nullable()
+    .optional(),
   user_ids: z
     .array(z.string().uuid())
     .max(500, "Máximo 500 usuarios por operación.")
@@ -320,6 +325,19 @@ export const createModuleSchema = baseModuleObjectSchema.superRefine(
 );
 
 export const updateModuleSchema = baseModuleObjectSchema.partial();
+
+export const cloneModuleSchema = z.object({
+  target_organization_id: z
+    .string()
+    .uuid("Seleccione una empresa destino válida."),
+  name: z
+    .string()
+    .trim()
+    .min(2, "El nombre debe tener al menos 2 caracteres.")
+    .max(140, "El nombre es demasiado largo.")
+    .optional(),
+  active: z.boolean().optional(),
+});
 
 export const moduleAssignmentToggleSchema = z.object({
   user_id: z.string().uuid("Usuario inválido."),

@@ -257,6 +257,28 @@ export async function PATCH(request: Request, context: RouteContext) {
       updatePayload.source_url = null;
     }
 
+    // Permitir reasignar empresa propietaria solo en módulos no compartidos
+    let orgChangedTo: string | null = null;
+    if (
+      !current.is_shared &&
+      parsed.data.organization_id &&
+      parsed.data.organization_id !== current.organization_id
+    ) {
+      const { data: targetOrg } = await supabase
+        .from("organizations")
+        .select("id")
+        .eq("id", parsed.data.organization_id)
+        .maybeSingle();
+      if (!targetOrg) {
+        return NextResponse.json(
+          { error: "La empresa seleccionada no existe." },
+          { status: 400 }
+        );
+      }
+      updatePayload.organization_id = targetOrg.id;
+      orgChangedTo = targetOrg.id;
+    }
+
     const { data, error } = await supabase
       .from("modules")
       .update(updatePayload)
@@ -272,6 +294,18 @@ export async function PATCH(request: Request, context: RouteContext) {
       return NextResponse.json(
         { error: msg },
         { status: error.code === "23505" ? 409 : 500 }
+      );
+    }
+
+    if (orgChangedTo) {
+      await supabase.from("organization_modules").delete().eq("module_id", id);
+      await supabase.from("organization_modules").upsert(
+        {
+          organization_id: orgChangedTo,
+          module_id: id,
+          assigned_by: auth.session.userId,
+        },
+        { onConflict: "organization_id,module_id" }
       );
     }
 

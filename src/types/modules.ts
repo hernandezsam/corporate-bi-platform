@@ -47,6 +47,9 @@ export interface CorporateModule {
   config: ModuleConfig;
   sort_order: number;
   active: boolean;
+  is_shared: boolean;
+  organization_id: string | null;
+  organization_name?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -77,6 +80,9 @@ export interface ModuleCatalogItem
     | "thumbnail_url"
     | "sort_order"
     | "active"
+    | "is_shared"
+    | "organization_id"
+    | "organization_name"
     | "updated_at"
   > {
   is_favorite: boolean;

@@ -76,11 +76,12 @@ export async function getAuthorizedCatalogModules(
     { data: userLinks },
     { data: customOrder },
     previewOrgModsRes,
+    { data: orgs },
   ] = await Promise.all([
     supabase
       .from("modules")
       .select(
-        "id, name, slug, description, category_id, category, module_type, render_mode, icon, thumbnail_url, sort_order, active, updated_at"
+        "id, name, slug, description, category_id, category, module_type, render_mode, icon, thumbnail_url, sort_order, active, is_shared, organization_id, updated_at"
       )
       .eq("active", true)
       .order("sort_order", { ascending: true })
@@ -99,8 +100,10 @@ export async function getAuthorizedCatalogModules(
           .select("module_id")
           .eq("organization_id", previewOrgId)
       : Promise.resolve({ data: null }),
+    supabase.from("organizations").select("id, name"),
   ]);
 
+  const orgNameMap = new Map((orgs ?? []).map((o) => [o.id, o.name]));
   const previewSet = previewOrgId
     ? new Set((previewOrgModsRes.data ?? []).map((r) => r.module_id))
     : null;
@@ -115,10 +118,13 @@ export async function getAuthorizedCatalogModules(
     (customOrder ?? []).map((row) => [row.module_id, row.sort_order])
   );
 
-  return ((modules ?? []) as Omit<ModuleCatalogItem, "is_favorite">[])
+  return ((modules ?? []) as Omit<ModuleCatalogItem, "is_favorite" | "organization_name">[])
     .filter((m) => (previewSet ? previewSet.has(m.id) : true))
     .map((m) => ({
       ...m,
+      organization_name: m.is_shared
+        ? null
+        : (m.organization_id ? orgNameMap.get(m.organization_id) ?? null : null),
       sort_order: orderMap.get(m.id) ?? m.sort_order,
       is_favorite: favSet.has(m.id),
     }))

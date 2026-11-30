@@ -5,7 +5,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertCircle,
+  Building2,
   CheckCircle2,
+  Copy,
   ExternalLink,
   Globe,
   Loader2,
@@ -15,7 +17,7 @@ import {
   Trash2,
   Users,
 } from "lucide-react";
-import type { Category, Profile } from "@/types/database";
+import type { Category, Organization, Profile } from "@/types/database";
 import {
   DEFAULT_RENDER_MODE_BY_TYPE,
   MODULE_TYPE_LABELS,
@@ -68,6 +70,7 @@ interface ModulesManagerProps {
   initialModules: ModuleWithAssignments[];
   categories: Category[];
   users: Profile[];
+  organizations: Organization[];
   initialAllowedHosts: AllowedModuleHost[];
 }
 
@@ -109,6 +112,7 @@ interface CreateFormState {
   slug: string;
   slugTouched: boolean;
   description: string;
+  organization_id: string;
   category_id: string;
   module_type: ModuleType;
   source_url: string;
@@ -131,12 +135,16 @@ interface CreateFormState {
   user_ids: string[];
 }
 
-function makeDefaultForm(categories: Category[]): CreateFormState {
+function makeDefaultForm(
+  categories: Category[],
+  defaultOrgId: string
+): CreateFormState {
   return {
     name: "",
     slug: "",
     slugTouched: false,
     description: "",
+    organization_id: defaultOrgId,
     category_id: categories[0]?.id ?? "",
     module_type: "POWERBI",
     source_url: "",
@@ -163,15 +171,26 @@ export function ModulesManager({
   initialModules,
   categories,
   users,
+  organizations,
   initialAllowedHosts,
 }: ModulesManagerProps) {
   const router = useRouter();
+  const defaultOrgId =
+    organizations.find((o) => o.slug === "findex")?.id ??
+    organizations[0]?.id ??
+    "";
+  const orgNameMap = useMemo(
+    () => new Map(organizations.map((o) => [o.id, o.name])),
+    [organizations]
+  );
+
   const [modules, setModules] =
     useState<ModuleWithAssignments[]>(initialModules);
   const [allowedHosts, setAllowedHosts] =
     useState<AllowedModuleHost[]>(initialAllowedHosts);
   const [hostsDialogOpen, setHostsDialogOpen] = useState(false);
   const [search, setSearch] = useState("");
+  const [orgFilter, setOrgFilter] = useState<string>("ALL");
   const [typeFilter, setTypeFilter] = useState<string>("ALL");
   const [categoryFilter, setCategoryFilter] = useState<string>("ALL");
   const [feedback, setFeedback] = useState<{
@@ -182,8 +201,16 @@ export function ModulesManager({
   const [createOpen, setCreateOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [form, setForm] = useState<CreateFormState>(() =>
-    makeDefaultForm(categories)
+    makeDefaultForm(categories, defaultOrgId)
   );
+
+  // Modal Copiar Módulo a otra empresa
+  const [cloningMod, setCloningMod] = useState<ModuleWithAssignments | null>(
+    null
+  );
+  const [cloneTargetOrgId, setCloneTargetOrgId] = useState<string>("");
+  const [cloneName, setCloneName] = useState<string>("");
+  const [cloning, setCloning] = useState(false);
 
   const [deletingMod, setDeletingMod] =
     useState<ModuleWithAssignments | null>(null);
@@ -197,15 +224,69 @@ export function ModulesManager({
         m.name.toLowerCase().includes(term) ||
         m.slug.toLowerCase().includes(term) ||
         (m.description || "").toLowerCase().includes(term) ||
-        (m.category || "").toLowerCase().includes(term);
+        (m.category || "").toLowerCase().includes(term) ||
+        (m.organization_name || "").toLowerCase().includes(term);
+      const matchOrg =
+        orgFilter === "ALL" ||
+        (orgFilter === "SHARED" ? m.is_shared : m.organization_id === orgFilter);
       const matchType = typeFilter === "ALL" || m.module_type === typeFilter;
       const matchCat =
         categoryFilter === "ALL" ||
         m.category_id === categoryFilter ||
         m.category === categoryFilter;
-      return matchTerm && matchType && matchCat;
+      return matchTerm && matchOrg && matchType && matchCat;
     });
-  }, [modules, search, typeFilter, categoryFilter]);
+  }, [modules, search, orgFilter, typeFilter, categoryFilter]);
+
+  function openCloneDialog(mod: ModuleWithAssignments) {
+    const firstOtherOrg =
+      organizations.find((o) => o.id !== mod.organization_id)?.id ?? "";
+    setCloningMod(mod);
+    setCloneTargetOrgId(firstOtherOrg);
+    setCloneName(mod.name);
+  }
+
+  async function handleCloneModule(e: React.FormEvent) {
+    e.preventDefault();
+    if (!cloningMod || !cloneTargetOrgId) return;
+    setCloning(true);
+    setFeedback(null);
+    try {
+      const res = await fetch(`/api/admin/modules/${cloningMod.id}/clone`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          target_organization_id: cloneTargetOrgId,
+          name: cloneName.trim() || cloningMod.name,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedback({
+          type: "error",
+          text: data.error || "No fue posible copiar el módulo.",
+        });
+        return;
+      }
+
+      setModules((prev) => [...prev, data.module]);
+      const targetName =
+        orgNameMap.get(cloneTargetOrgId) || data.module.organization_name || "";
+      setCloningMod(null);
+      setFeedback({
+        type: "success",
+        text: `Módulo "${data.module.name}" copiado correctamente a la empresa "${targetName}".`,
+      });
+      router.refresh();
+    } catch {
+      setFeedback({
+        type: "error",
+        text: "Error de conexión al copiar el módulo.",
+      });
+    } finally {
+      setCloning(false);
+    }
+  }
 
   function handleModuleTypeChange(nextType: ModuleType) {
     const defaultIconMap: Record<ModuleType, string> = {
@@ -305,6 +386,7 @@ export function ModulesManager({
         : form.source_url.trim() || null;
 
     try {
+      const resolvedOrgId = form.organization_id || defaultOrgId;
       const res = await fetch("/api/admin/modules", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -321,6 +403,7 @@ export function ModulesManager({
           config,
           sort_order: Number(form.sort_order) || 0,
           active: form.active,
+          organization_id: resolvedOrgId || null,
           user_ids: form.user_ids,
           auto_authorize_host: form.auto_authorize_host,
         }),
@@ -335,7 +418,15 @@ export function ModulesManager({
         return;
       }
 
-      setModules((prev) => [...prev, data.module]);
+      const createdMod: ModuleWithAssignments = {
+        ...data.module,
+        organization_name:
+          data.module.organization_name ??
+          (data.module.organization_id
+            ? orgNameMap.get(data.module.organization_id) ?? null
+            : null),
+      };
+      setModules((prev) => [...prev, createdMod]);
       if (data.authorized_host) {
         const newHost = data.authorized_host as AllowedModuleHost;
         setAllowedHosts((prev) => [
@@ -344,7 +435,7 @@ export function ModulesManager({
         ]);
       }
       setCreateOpen(false);
-      setForm(makeDefaultForm(categories));
+      setForm(makeDefaultForm(categories, defaultOrgId));
       setFeedback({
         type: "success",
         text: data.authorized_host
@@ -487,6 +578,25 @@ export function ModulesManager({
           />
         </div>
         <div className="flex flex-wrap gap-2">
+          {organizations.length > 0 && (
+            <Select value={orgFilter} onValueChange={setOrgFilter}>
+              <SelectTrigger className="w-[195px]">
+                <SelectValue placeholder="Empresa" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">Todas las empresas</SelectItem>
+                <SelectItem value="SHARED">
+                  Compartidos (Multi-Empresa)
+                </SelectItem>
+                {organizations.map((org) => (
+                  <SelectItem key={org.id} value={org.id}>
+                    {org.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+
           <Select value={typeFilter} onValueChange={setTypeFilter}>
             <SelectTrigger className="w-[165px]">
               <SelectValue placeholder="Tipo de módulo" />
@@ -524,6 +634,7 @@ export function ModulesManager({
             <TableHeader>
               <TableRow>
                 <TableHead>Módulo</TableHead>
+                <TableHead>Empresa</TableHead>
                 <TableHead>Tipo</TableHead>
                 <TableHead>Categoría</TableHead>
                 <TableHead className="text-center">Orden</TableHead>
@@ -537,7 +648,7 @@ export function ModulesManager({
               {filteredModules.length === 0 ? (
                 <TableRow>
                   <TableCell
-                    colSpan={8}
+                    colSpan={9}
                     className="py-10 text-center text-slate-500"
                   >
                     No se encontraron módulos con los filtros aplicados.
@@ -546,6 +657,12 @@ export function ModulesManager({
               ) : (
                 filteredModules.map((mod) => {
                   const Icon = getIconByName(mod.icon);
+                  const ownerOrgName =
+                    mod.organization_name ||
+                    (mod.organization_id
+                      ? orgNameMap.get(mod.organization_id)
+                      : null) ||
+                    "Findex";
                   return (
                     <TableRow key={mod.id}>
                       <TableCell>
@@ -565,6 +682,24 @@ export function ModulesManager({
                             </p>
                           </div>
                         </div>
+                      </TableCell>
+                      <TableCell>
+                        {mod.is_shared ? (
+                          <Badge
+                            variant="outline"
+                            className="border-[#159F91]/40 bg-[#EBF7F5] text-[10px] font-semibold text-[#0F7E73]"
+                          >
+                            Multi-Empresa
+                          </Badge>
+                        ) : (
+                          <Badge
+                            variant="outline"
+                            className="inline-flex items-center gap-1 border-slate-200 bg-slate-50 text-[10px] font-medium text-slate-700"
+                          >
+                            <Building2 className="h-3 w-3 text-slate-500" />
+                            {ownerOrgName}
+                          </Badge>
+                        )}
                       </TableCell>
                       <TableCell>
                         <Badge
@@ -611,6 +746,16 @@ export function ModulesManager({
                       </TableCell>
                       <TableCell className="text-right">
                         <div className="inline-flex items-center gap-1">
+                          {!mod.is_shared && organizations.length > 1 && (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => openCloneDialog(mod)}
+                              title="Copiar módulo a otra empresa"
+                            >
+                              <Copy className="h-4 w-4 text-[#0D1B2A]" />
+                            </Button>
+                          )}
                           <Button
                             asChild
                             variant="ghost"
@@ -666,6 +811,44 @@ export function ModulesManager({
           </DialogHeader>
 
           <form onSubmit={handleCreateModule} className="space-y-4">
+            {/* Empresa propietaria (módulo único por empresa) */}
+            {organizations.length > 0 && (
+              <div className="space-y-1.5 rounded-lg border border-slate-200 bg-slate-50/75 p-3.5">
+                <Label>Empresa propietaria *</Label>
+                <Select
+                  value={form.organization_id || defaultOrgId}
+                  onValueChange={(val) =>
+                    setForm((prev) => ({
+                      ...prev,
+                      organization_id: val,
+                      // Limpiar usuarios seleccionados de otra empresa
+                      user_ids: prev.user_ids.filter((uid) => {
+                        const usr = users.find((u) => u.id === uid);
+                        return usr?.organization_id === val;
+                      }),
+                    }))
+                  }
+                >
+                  <SelectTrigger className="bg-white">
+                    <SelectValue placeholder="Seleccione empresa" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {organizations.map((org) => (
+                      <SelectItem key={org.id} value={org.id}>
+                        {org.name}
+                        {!org.active ? " (Suspendida)" : ""}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-[11px] text-slate-500">
+                  Cada módulo (salvo Findex CRM) es exclusivo de una sola
+                  empresa y se habilita automáticamente para ella. Luego podrá
+                  copiarlo a otras empresas si lo necesita.
+                </p>
+              </div>
+            )}
+
             {/* Tipo de módulo */}
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
@@ -1108,38 +1291,55 @@ export function ModulesManager({
             {/* Usuarios iniciales autorizados */}
             {users.length > 0 && (
               <div className="space-y-2">
-                <Label>Asignar acceso inicial a usuarios (opcional)</Label>
+                <Label>
+                  Asignar acceso inicial a usuarios de esta empresa (opcional)
+                </Label>
                 <div className="max-h-36 space-y-2 overflow-y-auto rounded-lg border border-slate-200 p-3">
-                  {users.map((u) => {
-                    const checked = form.user_ids.includes(u.id);
-                    return (
-                      <label
-                        key={u.id}
-                        className="flex cursor-pointer items-center justify-between gap-2 text-xs"
-                      >
-                        <span className="flex items-center gap-2 min-w-0">
-                          <Checkbox
-                            checked={checked}
-                            onCheckedChange={(val) =>
-                              toggleInitialUser(u.id, Boolean(val))
-                            }
-                          />
-                          <span className="truncate font-medium text-slate-800">
-                            {u.full_name}
-                          </span>
-                          <span className="truncate text-slate-400">
-                            ({u.email})
-                          </span>
-                        </span>
-                        <Badge
-                          variant={u.role === "ADMIN" ? "info" : "secondary"}
-                          className="text-[10px]"
+                  {users
+                    .filter(
+                      (u) =>
+                        !form.organization_id ||
+                        u.organization_id === form.organization_id
+                    )
+                    .map((u) => {
+                      const checked = form.user_ids.includes(u.id);
+                      return (
+                        <label
+                          key={u.id}
+                          className="flex cursor-pointer items-center justify-between gap-2 text-xs"
                         >
-                          {u.role}
-                        </Badge>
-                      </label>
-                    );
-                  })}
+                          <span className="flex items-center gap-2 min-w-0">
+                            <Checkbox
+                              checked={checked}
+                              onCheckedChange={(val) =>
+                                toggleInitialUser(u.id, Boolean(val))
+                              }
+                            />
+                            <span className="truncate font-medium text-slate-800">
+                              {u.full_name}
+                            </span>
+                            <span className="truncate text-slate-400">
+                              ({u.email})
+                            </span>
+                          </span>
+                          <Badge
+                            variant={u.role === "ADMIN" ? "info" : "secondary"}
+                            className="text-[10px]"
+                          >
+                            {u.role}
+                          </Badge>
+                        </label>
+                      );
+                    })}
+                  {users.filter(
+                    (u) =>
+                      !form.organization_id ||
+                      u.organization_id === form.organization_id
+                  ).length === 0 && (
+                    <p className="text-xs text-slate-400">
+                      No hay usuarios registrados en la empresa seleccionada.
+                    </p>
+                  )}
                 </div>
               </div>
             )}
@@ -1155,6 +1355,104 @@ export function ModulesManager({
               <Button type="submit" disabled={creating}>
                 {creating && <Loader2 className="h-4 w-4 animate-spin" />}
                 Crear módulo
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Dialog Copiar Módulo a otra empresa */}
+      <Dialog
+        open={Boolean(cloningMod)}
+        onOpenChange={(open) => !open && setCloningMod(null)}
+      >
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Copy className="h-4 w-4 text-[#159F91]" />
+              Copiar módulo a otra empresa
+            </DialogTitle>
+            <DialogDescription>
+              Se creará una copia independiente de{" "}
+              <strong>{cloningMod?.name}</strong> (origen:{" "}
+              <strong>
+                {cloningMod?.organization_name ||
+                  (cloningMod?.organization_id
+                    ? orgNameMap.get(cloningMod.organization_id)
+                    : null) ||
+                  "Findex"}
+              </strong>
+              ) para la empresa seleccionada. Los cambios posteriores en un
+              módulo no afectarán al otro.
+            </DialogDescription>
+          </DialogHeader>
+
+          <form onSubmit={handleCloneModule} className="space-y-4">
+            <div className="space-y-1.5">
+              <Label>Empresa de destino *</Label>
+              <Select
+                value={cloneTargetOrgId}
+                onValueChange={setCloneTargetOrgId}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Seleccione empresa de destino" />
+                </SelectTrigger>
+                <SelectContent>
+                  {organizations
+                    .filter((o) => o.id !== cloningMod?.organization_id)
+                    .map((org) => (
+                      <SelectItem key={org.id} value={org.id}>
+                        {org.name}
+                        {!org.active ? " (Suspendida)" : ""}
+                      </SelectItem>
+                    ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="clone-mod-name">Nombre de la copia *</Label>
+              <Input
+                id="clone-mod-name"
+                required
+                value={cloneName}
+                onChange={(e) => setCloneName(e.target.value)}
+                placeholder="Ej. Flujo Bancario"
+              />
+              <p className="text-[11px] text-slate-500">
+                Se generará automáticamente un slug URL único para la empresa de
+                destino y quedará habilitado de inmediato.
+              </p>
+            </div>
+
+            {cloningMod?.module_type === "PDF" &&
+              cloningMod.config?.storage_path && (
+                <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+                  El archivo PDF subido se duplicará de forma independiente en
+                  el almacenamiento para que cada empresa pueda reemplazarlo o
+                  eliminarlo sin afectar a la otra.
+                </div>
+              )}
+
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setCloningMod(null)}
+                disabled={cloning}
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                disabled={cloning || !cloneTargetOrgId || !cloneName.trim()}
+              >
+                {cloning ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Copy className="h-4 w-4" />
+                )}
+                Copiar módulo
               </Button>
             </DialogFooter>
           </form>
