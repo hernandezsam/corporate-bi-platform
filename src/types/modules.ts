@@ -23,6 +23,7 @@ export interface ModuleConfig {
   sandbox?: string[];
   allow?: string[];
   allow_external_open?: boolean;
+  sso_mode?: "none" | "sg_frp";
 
   // PDF / DOCUMENT
   allow_download?: boolean;

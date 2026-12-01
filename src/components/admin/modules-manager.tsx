@@ -126,6 +126,7 @@ interface CreateFormState {
   powerbi_report_id: string;
   sandbox: string[];
   allow_external_open: boolean;
+  sso_mode: "none" | "sg_frp";
   allow_download: boolean;
   open_toolbar: boolean;
   storage_path: string;
@@ -157,6 +158,7 @@ function makeDefaultForm(
     powerbi_report_id: "",
     sandbox: ["allow-scripts", "allow-forms"],
     allow_external_open: true,
+    sso_mode: "none",
     allow_download: false,
     open_toolbar: true,
     storage_path: "",
@@ -367,6 +369,7 @@ export function ModulesManager({
         sandbox: form.sandbox,
         allow: ["fullscreen"],
         allow_external_open: form.allow_external_open,
+        sso_mode: form.sso_mode,
       };
     } else if (form.module_type === "PDF") {
       config = {
@@ -1138,6 +1141,42 @@ export function ModulesManager({
                     checked={form.allow_external_open}
                     onCheckedChange={(v) =>
                       setForm((prev) => ({ ...prev, allow_external_open: v }))
+                    }
+                  />
+                </div>
+
+                <div className="flex items-center justify-between rounded-md border border-[#159F91]/35 bg-[#EBF7F5]/60 px-3 py-2.5">
+                  <div className="pr-3">
+                    <span className="text-xs font-semibold text-[#0D1B2A]">
+                      Inicio de sesión único (SSO) — Sistema FRP
+                    </span>
+                    <p className="text-[11px] text-slate-600">
+                      Autentica automáticamente al usuario sin doble login (requiere{" "}
+                      <code className="rounded bg-white px-1 text-[10px]">
+                        SG_FRP_SSO_SECRET
+                      </code>{" "}
+                      compartido).
+                    </p>
+                  </div>
+                  <Switch
+                    checked={form.sso_mode === "sg_frp"}
+                    onCheckedChange={(enabled) =>
+                      setForm((prev) => ({
+                        ...prev,
+                        sso_mode: enabled ? "sg_frp" : "none",
+                        sandbox: enabled
+                          ? Array.from(
+                              new Set([
+                                ...prev.sandbox,
+                                "allow-scripts",
+                                "allow-same-origin",
+                                "allow-forms",
+                                "allow-downloads",
+                                "allow-modals",
+                              ])
+                            )
+                          : prev.sandbox,
+                      }))
                     }
                   />
                 </div>

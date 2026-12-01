@@ -119,6 +119,10 @@ export function ModuleDetailEditor({
     powerbi_report_id: initialModule.config?.powerbi_report_id || "",
     sandbox: initialModule.config?.sandbox ?? ["allow-scripts", "allow-forms"],
     allow_external_open: initialModule.config?.allow_external_open !== false,
+    sso_mode:
+      initialModule.config?.sso_mode === "sg_frp"
+        ? ("sg_frp" as const)
+        : ("none" as const),
     allow_download: Boolean(initialModule.config?.allow_download),
     open_toolbar:
       initialModule.config?.open_toolbar !== undefined
@@ -171,6 +175,7 @@ export function ModuleDetailEditor({
         sandbox: form.sandbox,
         allow: ["fullscreen"],
         allow_external_open: form.allow_external_open,
+        sso_mode: form.sso_mode,
       };
     } else if (form.module_type === "PDF") {
       config = {
@@ -670,6 +675,42 @@ export function ModuleDetailEditor({
                       checked={form.allow_external_open}
                       onCheckedChange={(v) =>
                         setForm((prev) => ({ ...prev, allow_external_open: v }))
+                      }
+                    />
+                  </div>
+                  <div className="flex items-center justify-between rounded-md border border-[#159F91]/35 bg-[#EBF7F5]/60 px-3 py-2.5">
+                    <div className="pr-3">
+                      <span className="text-xs font-semibold text-[#0D1B2A]">
+                        Inicio de sesión único (SSO) — Sistema FRP
+                      </span>
+                      <p className="text-[11px] text-slate-600">
+                        Autentica automáticamente al usuario sin doble login
+                        (requiere{" "}
+                        <code className="rounded bg-white px-1 text-[10px]">
+                          SG_FRP_SSO_SECRET
+                        </code>
+                        ).
+                      </p>
+                    </div>
+                    <Switch
+                      checked={form.sso_mode === "sg_frp"}
+                      onCheckedChange={(enabled) =>
+                        setForm((prev) => ({
+                          ...prev,
+                          sso_mode: enabled ? "sg_frp" : "none",
+                          sandbox: enabled
+                            ? Array.from(
+                                new Set([
+                                  ...prev.sandbox,
+                                  "allow-scripts",
+                                  "allow-same-origin",
+                                  "allow-forms",
+                                  "allow-downloads",
+                                  "allow-modals",
+                                ])
+                              )
+                            : prev.sandbox,
+                        }))
                       }
                     />
                   </div>

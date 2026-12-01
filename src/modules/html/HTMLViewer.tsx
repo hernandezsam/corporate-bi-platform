@@ -21,12 +21,13 @@ interface HTMLViewerProps {
 }
 
 /**
- * Visor seguro para aplicaciones HTML/CSS/JS y plataformas externas (como Google AppSheet).
+ * Visor seguro para aplicaciones HTML/CSS/JS y plataformas externas (como Google AppSheet o Sistema FRP).
  * - Valida URL HTTPS contra allowlist explícita (variables de entorno + dominios autorizados en BD).
  * - Aplica iframe sandbox bajo principio de mínimo privilegio (nunca allow-top-navigation).
  * - Permite allow-same-origin únicamente en iframes estrictamente cross-origin (requerido por SPAs
- *   como AppSheet para su propio localStorage/IndexedDB sin exponer jamás cookies ni DOM de Findex).
- * - Nunca utiliza dangerouslySetInnerHTML ni comparte el JWT de Supabase con el iframe externo.
+ *   para su propio localStorage/IndexedDB sin exponer jamás cookies ni DOM de Findex).
+ * - Cuando config.sso_mode === "sg_frp", solicita un token SSO efímero (60 s) firmado en servidor
+ *   y lo pasa en el fragmento #sso=... (nunca viaja en logs HTTP ni comparte el JWT de Supabase).
  */
 export function HTMLViewer({
   module,
@@ -36,10 +37,71 @@ export function HTMLViewer({
 }: HTMLViewerProps) {
   const [loading, setLoading] = useState(true);
   const [slowHint, setSlowHint] = useState(false);
+  const [resolvedUrl, setResolvedUrl] = useState<string | null>(null);
+  const [ssoNotice, setSsoNotice] = useState<string | null>(null);
+
   const url = module.source_url || "";
+  const isSgFrpSso = module.config?.sso_mode === "sg_frp";
+  const isAllowed = Boolean(url) && isAllowedHtmlAppUrl(url, allowedHosts);
+
+  // Resolver URL (con token SSO efímero en hash cuando corresponda)
+  useEffect(() => {
+    if (!isAllowed) {
+      setResolvedUrl(null);
+      return;
+    }
+
+    if (!isSgFrpSso) {
+      setSsoNotice(null);
+      setResolvedUrl(url);
+      return;
+    }
+
+    let cancelled = false;
+    setLoading(true);
+    setSsoNotice(null);
+    setResolvedUrl(null);
+
+    fetch(`/api/modules/${module.id}/sso-token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+    })
+      .then(async (res) => {
+        const data = (await res.json().catch(() => ({}))) as {
+          token?: string;
+          error?: string;
+        };
+        if (cancelled) return;
+        if (res.ok && data.token) {
+          const baseWithoutHash = url.split("#")[0];
+          setResolvedUrl(
+            `${baseWithoutHash}#sso=${encodeURIComponent(data.token)}`
+          );
+          return;
+        }
+        // Fallback seguro: cargar la app igualmente para permitir login manual si falta configurar el secreto
+        setSsoNotice(
+          data.error ||
+            "El inicio de sesión automático no está disponible; puede ingresar con sus credenciales."
+        );
+        setResolvedUrl(url);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setSsoNotice(
+          "No se pudo obtener el token SSO automático; puede ingresar con sus credenciales."
+        );
+        setResolvedUrl(url);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isAllowed, isSgFrpSso, module.id, url, reloadKey]);
 
   // Nunca bloquear indefinidamente con el overlay de carga si el iframe tarda o el servidor remoto rechaza framing
   useEffect(() => {
+    if (!resolvedUrl) return;
     setLoading(true);
     setSlowHint(false);
     const timer = window.setTimeout(() => {
@@ -47,9 +109,9 @@ export function HTMLViewer({
       setSlowHint(true);
     }, 6500);
     return () => window.clearTimeout(timer);
-  }, [url, reloadKey]);
+  }, [resolvedUrl, reloadKey]);
 
-  if (!url || !isAllowedHtmlAppUrl(url, allowedHosts)) {
+  if (!isAllowed) {
     return (
       <ModuleError
         title="Aplicación web en dominio no autorizado"
@@ -70,7 +132,6 @@ export function HTMLViewer({
     }
   }
 
-  // Si es AppSheet y el módulo no definió allow-same-origin explícitamente, incluirlo de forma segura
   const baseTokens =
     module.config?.sandbox && module.config.sandbox.length > 0
       ? module.config.sandbox
@@ -87,7 +148,18 @@ export function HTMLViewer({
           "allow-popups-to-escape-sandbox",
         ])
       )
-    : baseTokens;
+    : isSgFrpSso
+      ? Array.from(
+          new Set([
+            ...baseTokens,
+            "allow-scripts",
+            "allow-same-origin",
+            "allow-forms",
+            "allow-downloads",
+            "allow-modals",
+          ])
+        )
+      : baseTokens;
 
   const sandboxAttr = sanitizeSandboxTokens(effectiveTokens, {
     allowSameOrigin: isStrictlyCrossOrigin,
@@ -96,15 +168,31 @@ export function HTMLViewer({
 
   return (
     <div className="relative h-full w-full bg-white">
-      {loading && (
+      {(loading || !resolvedUrl) && (
         <div className="absolute inset-0 z-10">
           <ModuleLoading
             label={
-              isAppSheet
-                ? "Cargando aplicación AppSheet..."
-                : "Cargando aplicación web..."
+              isSgFrpSso
+                ? "Conectando sesión segura con Sistema FRP..."
+                : isAppSheet
+                  ? "Cargando aplicación AppSheet..."
+                  : "Cargando aplicación web..."
             }
           />
+        </div>
+      )}
+
+      {ssoNotice && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-900">
+          <span>{ssoNotice}</span>
+          <button
+            type="button"
+            onClick={() => setSsoNotice(null)}
+            className="rounded p-0.5 text-amber-700 hover:bg-amber-100"
+            aria-label="Cerrar aviso SSO"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
       )}
 
@@ -136,24 +224,28 @@ export function HTMLViewer({
         </div>
       )}
 
-      <iframe
-        key={reloadKey}
-        title={module.name}
-        src={url}
-        sandbox={sandboxAttr}
-        allow={allowAttr}
-        referrerPolicy={
-          isAppSheet ? "strict-origin-when-cross-origin" : "no-referrer"
-        }
-        onLoad={() => {
-          setLoading(false);
-          setSlowHint(false);
-        }}
-        className={cn(
-          "w-full border-0",
-          isFullscreen ? "h-screen" : "h-[calc(100vh-6.25rem)] min-h-[580px]"
-        )}
-      />
+      {resolvedUrl && (
+        <iframe
+          key={`${reloadKey}-${resolvedUrl.length}`}
+          title={module.name}
+          src={resolvedUrl}
+          sandbox={sandboxAttr}
+          allow={allowAttr}
+          referrerPolicy={
+            isAppSheet || isSgFrpSso
+              ? "strict-origin-when-cross-origin"
+              : "no-referrer"
+          }
+          onLoad={() => {
+            setLoading(false);
+            setSlowHint(false);
+          }}
+          className={cn(
+            "w-full border-0",
+            isFullscreen ? "h-screen" : "h-[calc(100vh-6.25rem)] min-h-[580px]"
+          )}
+        />
+      )}
     </div>
   );
 }

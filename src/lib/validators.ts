@@ -219,6 +219,7 @@ export const moduleConfigSchema = z
       .optional(),
     allow: z.array(z.enum(["fullscreen", "clipboard-write"])).max(4).optional(),
     allow_external_open: z.boolean().optional(),
+    sso_mode: z.enum(["none", "sg_frp"]).optional(),
     allow_download: z.boolean().optional(),
     open_toolbar: z.boolean().optional(),
     storage_path: z.string().trim().max(260).nullable().optional(),
