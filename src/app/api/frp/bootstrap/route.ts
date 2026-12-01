@@ -64,6 +64,7 @@ export async function GET(request: Request) {
     movimientosRes,
     trabajadoresRes,
     hhRes,
+    patronRes,
   ] = await Promise.all([
     supabase
       .from("frp_proyectos")
@@ -121,6 +122,11 @@ export async function GET(request: Request) {
       .order("fecha", { ascending: false })
       .order("created_at", { ascending: false })
       .limit(1000),
+    supabase
+      .from("frp_hh_patron")
+      .select("*")
+      .eq("organization_id", orgId)
+      .maybeSingle(),
   ]);
 
   const itemsByReq = new Map<string, FrpRequisicionItem[]>();
@@ -186,6 +192,15 @@ export async function GET(request: Request) {
       horas_normales: Number(h.horas_normales ?? 0),
       horas_extras: Number(h.horas_extras ?? 0),
     })),
+    hhPatron: {
+      lunes: Number(patronRes.data?.lunes ?? 9),
+      martes: Number(patronRes.data?.martes ?? 9),
+      miercoles: Number(patronRes.data?.miercoles ?? 9),
+      jueves: Number(patronRes.data?.jueves ?? 9),
+      viernes: Number(patronRes.data?.viernes ?? 8),
+      sabado: Number(patronRes.data?.sabado ?? 0),
+      domingo: Number(patronRes.data?.domingo ?? 0),
+    },
   };
 
   return NextResponse.json(payload);

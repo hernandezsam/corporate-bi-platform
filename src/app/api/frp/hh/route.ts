@@ -50,11 +50,23 @@ const saveGridSchema = z.object({
   cells: z.array(gridCellSchema).max(5000),
 });
 
+const savePatronSchema = z.object({
+  action: z.literal("save_patron"),
+  lunes: z.coerce.number().min(0).max(24),
+  martes: z.coerce.number().min(0).max(24),
+  miercoles: z.coerce.number().min(0).max(24),
+  jueves: z.coerce.number().min(0).max(24),
+  viernes: z.coerce.number().min(0).max(24),
+  sabado: z.coerce.number().min(0).max(24),
+  domingo: z.coerce.number().min(0).max(24),
+});
+
 const payloadSchema = z.discriminatedUnion("action", [
   createTrabajadorSchema,
   updateTrabajadorSchema,
   createHhSchema,
   saveGridSchema,
+  savePatronSchema,
 ]);
 
 export async function POST(request: Request) {
@@ -112,6 +124,30 @@ export async function POST(request: Request) {
         );
       }
       return NextResponse.json({ trabajador: data });
+    }
+
+    if (d.action === "save_patron") {
+      const { action: _a, ...days } = d;
+      void _a;
+      const { data, error } = await supabase
+        .from("frp_hh_patron")
+        .upsert(
+          {
+            organization_id: orgId,
+            ...days,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "organization_id" }
+        )
+        .select("*")
+        .single();
+      if (error || !data) {
+        return NextResponse.json(
+          { error: error?.message || "No se pudo guardar el patrón." },
+          { status: 400 }
+        );
+      }
+      return NextResponse.json({ patron: data });
     }
 
     if (d.action === "save_grid") {

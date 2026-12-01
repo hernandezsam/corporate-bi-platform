@@ -15,7 +15,11 @@ import {
   UserPlus,
   Users,
 } from "lucide-react";
-import type { FrpBootstrapData, FrpTrabajador } from "@/types/frp";
+import type {
+  FrpBootstrapData,
+  FrpHhPatron,
+  FrpTrabajador,
+} from "@/types/frp";
 import { formatNum, frpFetch } from "../frp-client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -143,7 +147,72 @@ export function HhDiariasView({
   const [desde, setDesde] = useState(defaultRange.desde);
   const [hasta, setHasta] = useState(defaultRange.hasta);
   const [incluirFinde, setIncluirFinde] = useState(false);
-  const [jornadaStd, setJornadaStd] = useState(9);
+
+  // Patrón de horas por cada día de la semana (persistido por empresa en Supabase)
+  const [patron, setPatron] = useState<FrpHhPatron>(data.hhPatron);
+  const [savingPatron, setSavingPatron] = useState(false);
+
+  useEffect(() => {
+    setPatron(data.hhPatron);
+  }, [data.hhPatron]);
+
+  function patronForDow(dow: number): number {
+    switch (dow) {
+      case 0:
+        return patron.domingo;
+      case 1:
+        return patron.lunes;
+      case 2:
+        return patron.martes;
+      case 3:
+        return patron.miercoles;
+      case 4:
+        return patron.jueves;
+      case 5:
+        return patron.viernes;
+      case 6:
+        return patron.sabado;
+      default:
+        return 9;
+    }
+  }
+
+  function patronForIsoDate(iso: string): number {
+    const d = new Date(`${iso}T00:00:00`);
+    return Number.isNaN(d.getTime()) ? patron.lunes : patronForDow(d.getDay());
+  }
+
+  const totalSemanalPatron =
+    patron.lunes +
+    patron.martes +
+    patron.miercoles +
+    patron.jueves +
+    patron.viernes +
+    patron.sabado +
+    patron.domingo;
+
+  async function handleSavePatron(e: React.FormEvent) {
+    e.preventDefault();
+    setSavingPatron(true);
+    try {
+      await frpFetch(moduleId, "/api/frp/hh", {
+        method: "POST",
+        body: JSON.stringify({ action: "save_patron", ...patron }),
+      });
+      onNotify(
+        "success",
+        `Patrón semanal guardado (${formatNum(totalSemanalPatron)} HH/semana).`
+      );
+      await onRefresh();
+    } catch (err) {
+      onNotify(
+        "error",
+        err instanceof Error ? err.message : "No se pudo guardar el patrón."
+      );
+    } finally {
+      setSavingPatron(false);
+    }
+  }
 
   // Lista combinada de trabajadores (nómina + nombres ya existentes en registros HH)
   const allWorkers = useMemo(() => {
@@ -892,19 +961,28 @@ export function HhDiariasView({
                         </th>
                       </tr>
                       <tr className="border-b border-slate-200 bg-slate-100 text-[10px] font-semibold text-slate-600">
-                        {dias.map((d) => (
-                          <th
-                            key={d.fecha}
-                            className={`min-w-[54px] border-r border-slate-200 px-1 py-1.5 text-center ${
-                              d.dow === 0 || d.dow === 6 ? "bg-amber-50/70" : ""
-                            }`}
-                          >
-                            <div>{d.dayName}</div>
-                            <div className="font-mono text-[9px] text-slate-400">
-                              {d.label}
-                            </div>
-                          </th>
-                        ))}
+                        {dias.map((d) => {
+                          const expH = patronForDow(d.dow);
+                          return (
+                            <th
+                              key={d.fecha}
+                              title={`Patrón ${d.dayName}: ${formatNum(expH)}h`}
+                              className={`min-w-[56px] border-r border-slate-200 px-1 py-1.5 text-center ${
+                                d.dow === 0 || d.dow === 6 ? "bg-amber-50/70" : ""
+                              }`}
+                            >
+                              <div>
+                                {d.dayName}{" "}
+                                <span className="font-normal text-[#0F7E73]">
+                                  {formatNum(expH)}h
+                                </span>
+                              </div>
+                              <div className="font-mono text-[9px] text-slate-400">
+                                {d.label}
+                              </div>
+                            </th>
+                          );
+                        })}
                       </tr>
                     </thead>
 
@@ -925,16 +1003,17 @@ export function HhDiariasView({
                               </td>
                               {dias.map((d) => {
                                 const daySum = workerDayNormal(w.nombre, d.fecha);
+                                const expectedDay = patronForDow(d.dow);
                                 const diffWarn =
                                   daySum > 0 &&
-                                  Math.abs(daySum - jornadaStd) > 0.01;
+                                  Math.abs(daySum - expectedDay) > 0.01;
                                 return (
                                   <td
                                     key={d.fecha}
                                     title={
                                       diffWarn
-                                        ? `Suma normal (${daySum}h) distinta a jornada estándar (${jornadaStd}h)`
-                                        : undefined
+                                        ? `Suma normal (${formatNum(daySum)}h) distinta al patrón de ${d.dayName} (${formatNum(expectedDay)}h)`
+                                        : `Patrón ${d.dayName}: ${formatNum(expectedDay)}h`
                                     }
                                     className={`border-r border-slate-200 px-1 py-1.5 text-center font-mono text-[11px] font-bold ${
                                       diffWarn
@@ -1072,12 +1151,13 @@ export function HhDiariasView({
               className="h-8 bg-[#0D1B2A] text-xs hover:bg-[#159F91]"
               onClick={() => {
                 const firstW = data.trabajadores[0];
+                const todayIso = new Date().toISOString().slice(0, 10);
                 setHhForm({
-                  fecha: new Date().toISOString().slice(0, 10),
+                  fecha: todayIso,
                   proyecto_id: effectiveProjectId,
                   trabajador_id: firstW?.id ?? "",
                   trabajador_nombre: firstW?.nombre ?? "",
-                  horas_normales: jornadaStd,
+                  horas_normales: patronForIsoDate(todayIso),
                   horas_extras: 0,
                   actividad: "",
                 });
@@ -1219,37 +1299,162 @@ export function HhDiariasView({
       )}
 
       {/* ================================================================= */}
-      {/* SUB-VISTA 4: PATRÓN DE JORNADA Y PRESUPUESTO HH POR PROYECTO      */}
+      {/* SUB-VISTA 4: PATRÓN DE JORNADA POR DÍA DE LA SEMANA + PRESUPUESTO */}
       {/* ================================================================= */}
       {subTab === "patron" && (
         <div className="grid gap-5 lg:grid-cols-12">
-          <Card className="border-slate-200/90 lg:col-span-4">
+          <Card className="border-slate-200/90 lg:col-span-5">
             <CardHeader className="pb-2">
-              <CardTitle className="text-sm font-semibold text-[#0D1B2A]">
-                Jornada Estándar de Validación
+              <CardTitle className="flex items-center justify-between text-sm font-semibold text-[#0D1B2A]">
+                <span>Patrón de Jornada por Día</span>
+                <Badge
+                  variant="outline"
+                  className="border-[#159F91]/40 bg-[#EBF7F5] font-mono text-xs text-[#0F7E73]"
+                >
+                  {formatNum(totalSemanalPatron)} HH / sem
+                </Badge>
               </CardTitle>
             </CardHeader>
-            <CardContent className="space-y-3 text-xs text-slate-600">
-              <p>
-                La grilla resalta en ámbar cualquier día donde la suma de HH
-                normales de un trabajador difiera de la jornada estándar.
-              </p>
-              <div className="space-y-1">
-                <Label className="text-xs">Horas normales por día (L–V)</Label>
-                <Input
-                  type="number"
-                  min={1}
-                  max={16}
-                  step="0.5"
-                  value={jornadaStd}
-                  onChange={(e) => setJornadaStd(Number(e.target.value) || 9)}
-                  className="w-28"
-                />
-              </div>
+            <CardContent>
+              <form onSubmit={handleSavePatron} className="space-y-4">
+                <p className="text-xs text-slate-500">
+                  Define las horas normales esperadas para cada día de la
+                  semana. La <strong>Grilla HH</strong> validará cada día contra
+                  este patrón y marcará en ámbar las diferencias.
+                </p>
+
+                {/* Presets rápidos Chile */}
+                <div className="flex flex-wrap gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 text-[11px]"
+                    onClick={() =>
+                      setPatron({
+                        lunes: 9,
+                        martes: 9,
+                        miercoles: 9,
+                        jueves: 9,
+                        viernes: 8,
+                        sabado: 0,
+                        domingo: 0,
+                      })
+                    }
+                  >
+                    44h (L–J 9h · V 8h)
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 text-[11px]"
+                    onClick={() =>
+                      setPatron({
+                        lunes: 8,
+                        martes: 8,
+                        miercoles: 8,
+                        jueves: 8,
+                        viernes: 8,
+                        sabado: 0,
+                        domingo: 0,
+                      })
+                    }
+                  >
+                    40h (L–V 8h)
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 text-[11px]"
+                    onClick={() =>
+                      setPatron({
+                        lunes: 9,
+                        martes: 9,
+                        miercoles: 9,
+                        jueves: 9,
+                        viernes: 9,
+                        sabado: 0,
+                        domingo: 0,
+                      })
+                    }
+                  >
+                    45h (L–V 9h)
+                  </Button>
+                </div>
+
+                {/* 7 días editables */}
+                <div className="space-y-2">
+                  {(
+                    [
+                      { key: "lunes", label: "Lunes" },
+                      { key: "martes", label: "Martes" },
+                      { key: "miercoles", label: "Miércoles" },
+                      { key: "jueves", label: "Jueves" },
+                      { key: "viernes", label: "Viernes" },
+                      { key: "sabado", label: "Sábado" },
+                      { key: "domingo", label: "Domingo" },
+                    ] as const
+                  ).map((day) => (
+                    <div
+                      key={day.key}
+                      className={`flex items-center justify-between rounded-lg border px-3 py-2 ${
+                        day.key === "sabado" || day.key === "domingo"
+                          ? "border-amber-200/70 bg-amber-50/40"
+                          : "border-slate-200 bg-white"
+                      }`}
+                    >
+                      <Label
+                        htmlFor={`patron-${day.key}`}
+                        className="text-xs font-semibold text-[#0D1B2A]"
+                      >
+                        {day.label}
+                      </Label>
+                      <div className="flex items-center gap-2">
+                        <Input
+                          id={`patron-${day.key}`}
+                          type="number"
+                          min={0}
+                          max={24}
+                          step="0.5"
+                          value={patron[day.key]}
+                          onChange={(e) =>
+                            setPatron((prev) => ({
+                              ...prev,
+                              [day.key]: Math.max(
+                                0,
+                                Math.min(24, Number(e.target.value) || 0)
+                              ),
+                            }))
+                          }
+                          className="h-8 w-20 text-right font-mono text-xs"
+                        />
+                        <span className="w-6 text-[11px] text-slate-400">
+                          HH
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <Button
+                  type="submit"
+                  disabled={savingPatron}
+                  className="w-full bg-[#0D1B2A] hover:bg-[#159F91]"
+                >
+                  {savingPatron ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Save className="h-4 w-4" />
+                  )}
+                  Guardar patrón semanal
+                </Button>
+              </form>
             </CardContent>
           </Card>
 
-          <Card className="border-slate-200/90 lg:col-span-8">
+          <Card className="border-slate-200/90 lg:col-span-7">
             <CardHeader className="pb-2">
               <CardTitle className="text-sm font-semibold text-[#0D1B2A]">
                 Presupuesto HH por Proyecto (Control de Desviación)
@@ -1338,7 +1543,11 @@ export function HhDiariasView({
                   required
                   value={hhForm.fecha}
                   onChange={(e) =>
-                    setHhForm((prev) => ({ ...prev, fecha: e.target.value }))
+                    setHhForm((prev) => ({
+                      ...prev,
+                      fecha: e.target.value,
+                      horas_normales: patronForIsoDate(e.target.value),
+                    }))
                   }
                 />
               </div>

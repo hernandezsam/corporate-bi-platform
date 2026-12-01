@@ -194,6 +194,16 @@ export interface FrpBalanceRow {
   saldo_por_pedir: number;
 }
 
+export interface FrpHhPatron {
+  lunes: number;
+  martes: number;
+  miercoles: number;
+  jueves: number;
+  viernes: number;
+  sabado: number;
+  domingo: number;
+}
+
 export interface FrpBootstrapData {
   organization: {
     id: string;
@@ -208,6 +218,7 @@ export interface FrpBootstrapData {
   movimientos: FrpMovimiento[];
   trabajadores: FrpTrabajador[];
   hhDiarias: FrpHhDiaria[];
+  hhPatron: FrpHhPatron;
 }
 
 export const FRP_ETAPA_LABELS: Record<FrpEtapaProyecto, string> = {
