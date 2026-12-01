@@ -17,6 +17,16 @@ export const REGISTERED_APPS_META: RegisteredAppMeta[] = [
     version: "1.0.0",
   },
   {
+    key: "sg-frp",
+    label: "Control de Proyectos y Planta (FRP)",
+    description:
+      "Gestión operativa integral de proyectos FRP: portafolio, cronograma Gantt (con importación MS Project XML), materia prima y balance semanal, requisiciones OC, logística/stock, HH diarias y exportación Excel/PDF.",
+    moduleType: "APP",
+    defaultIcon: "Layers",
+    defaultCategory: "Operaciones y Proyectos",
+    version: "1.0.0",
+  },
+  {
     key: "margin-simulator",
     label: "Simulador de Margen y Punto de Equilibrio",
     description:

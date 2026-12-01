@@ -25,6 +25,15 @@ const APP_REGISTRY: Record<string, ComponentType<RegisteredModuleProps>> = {
         }),
     }
   ),
+  "sg-frp": dynamic(
+    () => import("@/modules/applications/frp/SgFrpApp"),
+    {
+      loading: () =>
+        createElement(ModuleLoading, {
+          label: "Cargando Control de Proyectos y Planta (FRP)...",
+        }),
+    }
+  ),
   "margin-simulator": dynamic(
     () =>
       import(
