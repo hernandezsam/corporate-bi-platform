@@ -664,7 +664,7 @@ export function GanttView({
               <Label>Descripción de la tarea *</Label>
               <Input
                 required
-                placeholder="Ej. Laminado Cubiertas Gajo A"
+                placeholder="Ej. Diseño, Ejecución o Entrega Fase 1"
                 value={form.descripcion}
                 onChange={(e) =>
                   setForm((prev) => ({ ...prev, descripcion: e.target.value }))
@@ -675,7 +675,7 @@ export function GanttView({
               <div className="space-y-1">
                 <Label className="text-xs">Cantidad / Alcance</Label>
                 <Input
-                  placeholder="Ej. 2 tks"
+                  placeholder="Ej. 2 unidades / Fase 1"
                   value={form.cantidad}
                   onChange={(e) =>
                     setForm((prev) => ({ ...prev, cantidad: e.target.value }))
@@ -694,8 +694,8 @@ export function GanttView({
                   }
                   className="flex h-10 w-full rounded-md border border-slate-200 bg-white px-2.5 text-sm"
                 >
-                  <option value="fabricacion">Fabricación</option>
-                  <option value="despacho">Despacho</option>
+                  <option value="fabricacion">Ejecución / Producción</option>
+                  <option value="despacho">Despacho / Entrega</option>
                   <option value="ambos">Ambos</option>
                   <option value="general">General</option>
                 </select>

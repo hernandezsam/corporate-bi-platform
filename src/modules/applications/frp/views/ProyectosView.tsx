@@ -200,25 +200,28 @@ export function ProyectosView({
     ? data.proyectos.find((p) => p.id === fichaId) ?? null
     : null;
 
-  if (fichaProyecto) {
-    const pComps = data.componentes.filter(
-      (c) => c.proyecto_id === fichaProyecto.id
-    );
-    const pReqs = data.requisiciones.filter(
-      (r) => r.proyecto_id === fichaProyecto.id
-    );
-    const pHh = data.hhDiarias.filter(
-      (h) => h.proyecto_id === fichaProyecto.id
-    );
-    const pBal = computeFrpBalance(data, fichaProyecto.id).filter(
-      (b) => b.presupuestado > 0 || b.solicitado > 0 || b.consumido > 0
-    );
-    const totalHhEjec = pHh.reduce(
-      (s, h) => s + h.horas_normales + h.horas_extras,
-      0
-    );
+  const pComps = fichaProyecto
+    ? data.componentes.filter((c) => c.proyecto_id === fichaProyecto.id)
+    : [];
+  const pReqs = fichaProyecto
+    ? data.requisiciones.filter((r) => r.proyecto_id === fichaProyecto.id)
+    : [];
+  const pHh = fichaProyecto
+    ? data.hhDiarias.filter((h) => h.proyecto_id === fichaProyecto.id)
+    : [];
+  const pBal = fichaProyecto
+    ? computeFrpBalance(data, fichaProyecto.id).filter(
+        (b) => b.presupuestado > 0 || b.solicitado > 0 || b.consumido > 0
+      )
+    : [];
+  const totalHhEjec = pHh.reduce(
+    (s, h) => s + h.horas_normales + h.horas_extras,
+    0
+  );
 
-    return (
+  return (
+    <div className="space-y-4">
+      {fichaProyecto ? (
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-white p-4">
           <div className="flex items-center gap-3">
@@ -530,11 +533,8 @@ export function ProyectosView({
           </Card>
         )}
       </div>
-    );
-  }
-
-  return (
-    <div className="space-y-4">
+      ) : (
+      <>
       <div className="space-y-3 rounded-xl border border-slate-200/80 bg-white p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -804,6 +804,8 @@ export function ProyectosView({
             </Card>
           ))}
         </div>
+      )}
+      </>
       )}
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>

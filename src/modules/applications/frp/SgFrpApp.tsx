@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   AlertCircle,
+  BookOpen,
   CheckCircle2,
   Clock,
   FileBarChart,
@@ -29,6 +30,7 @@ import { RequisicionesView } from "./views/RequisicionesView";
 import { LogisticaStockView } from "./views/LogisticaStockView";
 import { HhDiariasView } from "./views/HhDiariasView";
 import { ReportesView } from "./views/ReportesView";
+import { ManualUsoView } from "./views/ManualUsoView";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/alert";
 
@@ -40,7 +42,8 @@ type FrpTab =
   | "requisiciones"
   | "logistica"
   | "hh"
-  | "informes";
+  | "informes"
+  | "manual";
 
 const NAV_ITEMS: { id: FrpTab; label: string; icon: typeof LayoutDashboard }[] = [
   { id: "dashboard", label: "Dashboard Ejecutivo", icon: LayoutDashboard },
@@ -51,6 +54,7 @@ const NAV_ITEMS: { id: FrpTab; label: string; icon: typeof LayoutDashboard }[] =
   { id: "logistica", label: "Logística y Stock", icon: Truck },
   { id: "hh", label: "HH Diarias (% / HH)", icon: Clock },
   { id: "informes", label: "Informes y Exportación", icon: FileBarChart },
+  { id: "manual", label: "Manual de uso", icon: BookOpen },
 ];
 
 export default function SgFrpApp({ module }: RegisteredModuleProps) {
@@ -276,6 +280,17 @@ export default function SgFrpApp({ module }: RegisteredModuleProps) {
 
             <Button
               type="button"
+              variant="outline"
+              size="sm"
+              className="h-9 border-[#159F91]/40 bg-[#EBF7F5]/60 text-xs text-[#0F7E73] hover:bg-[#EBF7F5]"
+              onClick={() => setActiveTab("manual")}
+            >
+              <BookOpen className="h-3.5 w-3.5" />
+              Manual
+            </Button>
+
+            <Button
+              type="button"
               variant="ghost"
               size="icon"
               className="h-9 w-9"
@@ -380,6 +395,13 @@ export default function SgFrpApp({ module }: RegisteredModuleProps) {
             selectedProyectoId={selectedProyectoId}
             exportingExcel={exporting}
             onExportExcel={handleExportExcel}
+          />
+        )}
+
+        {activeTab === "manual" && (
+          <ManualUsoView
+            organizationName={data.organization.name}
+            onNavigate={handleNavigate}
           />
         )}
       </main>

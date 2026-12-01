@@ -7,8 +7,8 @@ const createProyectoSchema = z.object({
   codigo: z.string().trim().min(2, "El código es obligatorio.").max(40),
   nombre: z.string().trim().min(2, "El nombre es obligatorio.").max(180),
   cliente: z.string().trim().max(140).optional().default(""),
-  planta: z.string().trim().max(100).optional().default("Planta Principal"),
-  tipo: z.enum(["Obra", "Planta", "Servicio"]).optional().default("Obra"),
+  planta: z.string().trim().max(100).optional().default("Sede Principal"),
+  tipo: z.enum(["Obra", "Planta", "Servicio"]).optional().default("Servicio"),
   etapa: z
     .enum([
       "borrador",
@@ -57,6 +57,17 @@ export async function POST(request: Request) {
     if (!parsed.success) {
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message || "Datos inválidos." },
+        { status: 400 }
+      );
+    }
+
+    if (
+      parsed.data.fecha_inicio &&
+      parsed.data.fecha_fin &&
+      parsed.data.fecha_fin < parsed.data.fecha_inicio
+    ) {
+      return NextResponse.json(
+        { error: "La fecha de término no puede ser anterior a la fecha de inicio." },
         { status: 400 }
       );
     }

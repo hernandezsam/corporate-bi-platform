@@ -7,8 +7,8 @@ const createTrabajadorSchema = z.object({
   action: z.literal("create_trabajador"),
   nombre: z.string().trim().min(2, "Nombre del trabajador obligatorio.").max(140),
   rut: z.string().trim().max(24).optional().default(""),
-  cargo: z.string().trim().max(100).optional().default("Operador FRP"),
-  planta: z.string().trim().max(100).optional().default("Planta Principal"),
+  cargo: z.string().trim().max(100).optional().default("Especialista"),
+  planta: z.string().trim().max(100).optional().default("Sede Principal"),
 });
 
 const updateTrabajadorSchema = z.object({
@@ -47,6 +47,7 @@ const saveGridSchema = z.object({
   desde: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   hasta: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   trabajador_nombres: z.array(z.string().trim().min(1)).min(1),
+  proyecto_ids: z.array(z.string().uuid()).min(1).optional(),
   cells: z.array(gridCellSchema).max(5000),
 });
 
@@ -151,14 +152,21 @@ export async function POST(request: Request) {
     }
 
     if (d.action === "save_grid") {
-      // Reemplaza los registros del rango [desde, hasta] para los trabajadores seleccionados en la grilla
-      const { error: delErr } = await supabase
+      // Reemplaza únicamente los registros del rango [desde, hasta] para los trabajadores
+      // y proyectos visibles en la grilla (nunca borra HH de otros proyectos o proyectos cerrados).
+      let delQuery = supabase
         .from("frp_hh_diarias")
         .delete()
         .eq("organization_id", orgId)
         .gte("fecha", d.desde)
         .lte("fecha", d.hasta)
         .in("trabajador_nombre", d.trabajador_nombres);
+
+      if (d.proyecto_ids && d.proyecto_ids.length > 0) {
+        delQuery = delQuery.in("proyecto_id", d.proyecto_ids);
+      }
+
+      const { error: delErr } = await delQuery;
 
       if (delErr) {
         return NextResponse.json({ error: delErr.message }, { status: 400 });

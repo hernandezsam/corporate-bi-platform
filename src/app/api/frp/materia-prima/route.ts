@@ -111,6 +111,11 @@ const deletePresupuestoSchema = z.object({
   id: z.string().uuid(),
 });
 
+const deleteInsumoSchema = z.object({
+  action: z.literal("delete_insumo"),
+  id: z.string().uuid(),
+});
+
 const payloadSchema = z.discriminatedUnion("action", [
   insumoSchema,
   updateInsumoSchema,
@@ -118,6 +123,7 @@ const payloadSchema = z.discriminatedUnion("action", [
   upsertPresupuestoSchema,
   upsertProyeccionSchema,
   deletePresupuestoSchema,
+  deleteInsumoSchema,
 ]);
 
 export async function POST(request: Request) {
@@ -270,6 +276,18 @@ export async function POST(request: Request) {
     if (data.action === "delete_presupuesto") {
       const { error } = await supabase
         .from("frp_proyecto_mp")
+        .delete()
+        .eq("id", data.id)
+        .eq("organization_id", orgId);
+      if (error) {
+        return NextResponse.json({ error: error.message }, { status: 400 });
+      }
+      return NextResponse.json({ ok: true });
+    }
+
+    if (data.action === "delete_insumo") {
+      const { error } = await supabase
+        .from("frp_insumos")
         .delete()
         .eq("id", data.id)
         .eq("organization_id", orgId);

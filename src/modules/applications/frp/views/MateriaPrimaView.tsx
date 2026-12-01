@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Loader2, Plus, Sparkles } from "lucide-react";
+import { Loader2, Plus, Sparkles, Trash2 } from "lucide-react";
 import type { FrpBootstrapData } from "@/types/frp";
 import { FRP_RUBRO_SUGERIDOS } from "@/types/frp";
 import { computeFrpBalance, formatNum, frpFetch } from "../frp-client";
@@ -227,6 +227,23 @@ export function MateriaPrimaView({
       onNotify(
         "error",
         err instanceof Error ? err.message : "Error al actualizar stock."
+      );
+    }
+  }
+
+  async function handleDeleteInsumo(id: string, descripcion: string) {
+    if (!window.confirm(`¿Eliminar "${descripcion}" del catálogo?`)) return;
+    try {
+      await frpFetch(moduleId, "/api/frp/materia-prima", {
+        method: "POST",
+        body: JSON.stringify({ action: "delete_insumo", id }),
+      });
+      onNotify("success", `"${descripcion}" eliminado del catálogo.`);
+      await onRefresh();
+    } catch (err) {
+      onNotify(
+        "error",
+        err instanceof Error ? err.message : "No se pudo eliminar el ítem."
       );
     }
   }
@@ -493,7 +510,7 @@ export function MateriaPrimaView({
             <table className="w-full min-w-[780px] text-left text-xs">
               <thead className="border-b border-slate-200 bg-[#0D1B2A] text-[11px] font-semibold text-white">
                 <tr>
-                  <th className="px-4 py-2.5">Insumo (Consolidado Planta)</th>
+                  <th className="px-4 py-2.5">Material / Insumo (Consolidado)</th>
                   {semanas.map((s) => (
                     <th key={s} className="px-2 py-2.5 text-right font-mono text-[#5EEAD4]">
                       {s}
@@ -556,7 +573,8 @@ export function MateriaPrimaView({
                   <th className="px-3 py-3">Categoría</th>
                   <th className="px-3 py-3">Unidad</th>
                   <th className="px-3 py-3 text-right">Stock Actual</th>
-                  <th className="px-4 py-3 text-right">Stock Mínimo</th>
+                  <th className="px-3 py-3 text-right">Stock Mínimo</th>
+                  <th className="px-4 py-3 text-right">Acción</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -589,7 +607,7 @@ export function MateriaPrimaView({
                         className="h-7 w-24 rounded border border-slate-200 px-2 text-right font-mono text-xs"
                       />
                     </td>
-                    <td className="px-4 py-2 text-right">
+                    <td className="px-3 py-2 text-right">
                       <input
                         type="number"
                         step="any"
@@ -603,6 +621,20 @@ export function MateriaPrimaView({
                         }}
                         className="h-7 w-24 rounded border border-slate-200 px-2 text-right font-mono text-xs"
                       />
+                    </td>
+                    <td className="px-4 py-2 text-right">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="h-7 w-7"
+                        onClick={() =>
+                          handleDeleteInsumo(ins.id, ins.descripcion)
+                        }
+                        title="Eliminar del catálogo"
+                      >
+                        <Trash2 className="h-3.5 w-3.5 text-red-500" />
+                      </Button>
                     </td>
                   </tr>
                 ))}

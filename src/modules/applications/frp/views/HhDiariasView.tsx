@@ -491,6 +491,7 @@ export function HhDiariasView({
             desde,
             hasta,
             trabajador_nombres: activeGridWorkers.map((w) => w.nombre),
+            proyecto_ids: gridProyectos.map((p) => p.id),
             cells,
           }),
         }
@@ -1274,7 +1275,7 @@ export function HhDiariasView({
                                                 ? "%"
                                                 : "·"
                                           }
-                                          className="h-7 w-13 rounded border border-transparent bg-transparent text-center font-mono text-xs text-[#0D1B2A] hover:border-slate-200 focus:border-[#159F91] focus:bg-white focus:outline-none disabled:cursor-not-allowed disabled:opacity-40"
+                                          className="h-7 w-14 rounded border border-transparent bg-transparent text-center font-mono text-xs text-[#0D1B2A] hover:border-slate-200 focus:border-[#159F91] focus:bg-white focus:outline-none disabled:cursor-not-allowed disabled:opacity-40"
                                         />
                                       </td>
                                     );
@@ -1314,7 +1315,7 @@ export function HhDiariasView({
                                         setDirtyGrid(true);
                                       }}
                                       placeholder="·"
-                                      className="h-7 w-13 rounded border border-transparent bg-transparent text-center font-mono text-xs text-[#B97A35] hover:border-amber-200 focus:border-[#D99A55] focus:bg-white focus:outline-none"
+                                      className="h-7 w-14 rounded border border-transparent bg-transparent text-center font-mono text-xs text-[#B97A35] hover:border-amber-200 focus:border-[#D99A55] focus:bg-white focus:outline-none"
                                     />
                                   </td>
                                 );

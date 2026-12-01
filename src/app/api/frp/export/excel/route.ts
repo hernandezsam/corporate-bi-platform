@@ -136,9 +136,17 @@ export async function GET(request: Request) {
   const proyectoMp = proyectoMpRes.data ?? [];
   const proyecciones = proyeccionesRes.data ?? [];
   const requisiciones = requisicionesRes.data ?? [];
-  const reqIdSet = new Set(requisiciones.map((r) => r.id as string));
+  const activeReqIdSet = new Set(
+    requisiciones
+      .filter((r) => r.estado !== "anulada")
+      .map((r) => r.id as string)
+  );
+  const allReqIdSet = new Set(requisiciones.map((r) => r.id as string));
   const reqItems = (reqItemsRes.data ?? []).filter((it) =>
-    reqIdSet.has(it.requisicion_id as string)
+    allReqIdSet.has(it.requisicion_id as string)
+  );
+  const activeReqItems = reqItems.filter((it) =>
+    activeReqIdSet.has(it.requisicion_id as string)
   );
   const movimientos = movimientosRes.data ?? [];
   const hhDiarias = hhRes.data ?? [];
@@ -263,10 +271,10 @@ export async function GET(request: Request) {
     const proy = proyecciones
       .filter((pr) => pr.insumo_id === id)
       .reduce((s, pr) => s + Number(pr.cantidad ?? 0), 0);
-    const sol = reqItems
+    const sol = activeReqItems
       .filter((it) => it.insumo_id === id)
       .reduce((s, it) => s + Number(it.cantidad ?? 0), 0);
-    const rec = reqItems
+    const rec = activeReqItems
       .filter((it) => it.insumo_id === id)
       .reduce((s, it) => s + Number(it.cantidad_recibida ?? 0), 0);
     wsMp.addRow({
