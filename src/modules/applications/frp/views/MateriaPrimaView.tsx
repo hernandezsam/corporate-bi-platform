@@ -1,9 +1,9 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Loader2, Plus } from "lucide-react";
-import type { FrpBootstrapData, FrpCategoriaInsumo } from "@/types/frp";
-import { FRP_CATEGORIA_LABELS } from "@/types/frp";
+import { Loader2, Plus, Sparkles } from "lucide-react";
+import type { FrpBootstrapData } from "@/types/frp";
+import { FRP_RUBRO_SUGERIDOS } from "@/types/frp";
 import { computeFrpBalance, formatNum, frpFetch } from "../frp-client";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -85,11 +85,42 @@ export function MateriaPrimaView({
   const [insumoForm, setInsumoForm] = useState({
     codigo: "",
     descripcion: "",
-    unidad: "Kg",
-    categoria: "FIBRAS" as FrpCategoriaInsumo,
+    unidad: "Unid",
+    rubro: "Materiales",
     stock_actual: 0,
-    stock_minimo: 50,
+    stock_minimo: 10,
   });
+  const [seedingTemplate, setSeedingTemplate] = useState(false);
+
+  async function handleSeedTemplate(
+    template: "construccion" | "manufactura" | "servicios" | "frp"
+  ) {
+    setSeedingTemplate(true);
+    try {
+      const res = await frpFetch<{ inserted: number }>(
+        moduleId,
+        "/api/frp/materia-prima",
+        {
+          method: "POST",
+          body: JSON.stringify({ action: "seed_template", template }),
+        }
+      );
+      onNotify(
+        "success",
+        res.inserted > 0
+          ? `Se cargaron ${res.inserted} ítems de la plantilla seleccionada.`
+          : "Los ítems de esa plantilla ya existen en tu catálogo."
+      );
+      await onRefresh();
+    } catch (err) {
+      onNotify(
+        "error",
+        err instanceof Error ? err.message : "No se pudo cargar la plantilla."
+      );
+    } finally {
+      setSeedingTemplate(false);
+    }
+  }
 
   async function handleSavePresupuesto(e: React.FormEvent) {
     e.preventDefault();
@@ -133,10 +164,10 @@ export function MateriaPrimaView({
       setInsumoForm({
         codigo: "",
         descripcion: "",
-        unidad: "Kg",
-        categoria: "FIBRAS",
+        unidad: "Unid",
+        rubro: "Materiales",
         stock_actual: 0,
-        stock_minimo: 50,
+        stock_minimo: 10,
       });
       onNotify("success", "Insumo agregado al catálogo.");
       await onRefresh();
@@ -205,10 +236,10 @@ export function MateriaPrimaView({
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-white p-4">
         <div className="flex flex-wrap items-center gap-1.5">
           {[
-            { id: "balance", label: "Balance y Cubicación" },
+            { id: "balance", label: "Balance y Presupuesto" },
             { id: "proyeccion", label: "Matriz por Proyecto" },
             { id: "consolidado", label: "Matriz Consolidada" },
-            { id: "catalogo", label: `Catálogo MP (${data.insumos.length})` },
+            { id: "catalogo", label: `Catálogo (${data.insumos.length})` },
           ].map((t) => (
             <button
               key={t.id}
@@ -226,6 +257,33 @@ export function MateriaPrimaView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-[11px]">
+            <Sparkles className="h-3.5 w-3.5 text-[#159F91]" />
+            <select
+              aria-label="Cargar plantilla de materiales por industria"
+              disabled={seedingTemplate}
+              defaultValue=""
+              onChange={(e) => {
+                const v = e.target.value as
+                  | ""
+                  | "construccion"
+                  | "manufactura"
+                  | "servicios"
+                  | "frp";
+                if (v) {
+                  handleSeedTemplate(v);
+                  e.target.value = "";
+                }
+              }}
+              className="bg-transparent text-xs font-medium text-slate-700 focus:outline-none"
+            >
+              <option value="">Cargar plantilla por rubro...</option>
+              <option value="construccion">Construcción / Obras</option>
+              <option value="manufactura">Manufactura / Industrial</option>
+              <option value="servicios">Servicios / Consultoría / TI</option>
+              <option value="frp">Compuestos FRP (Fibras/Resinas)</option>
+            </select>
+          </div>
           <Button
             type="button"
             variant="outline"
@@ -233,7 +291,7 @@ export function MateriaPrimaView({
             onClick={() => setInsumoOpen(true)}
           >
             <Plus className="h-4 w-4 text-[#159F91]" />
-            Nuevo insumo
+            Nuevo material/insumo
           </Button>
           <Button
             type="button"
@@ -245,14 +303,14 @@ export function MateriaPrimaView({
                 proyecto_id: effectiveProjectId,
                 insumo_id: data.insumos[0]?.id ?? "",
                 cantidad_presupuestada: 0,
-                unidad: data.insumos[0]?.unidad ?? "Kg",
+                unidad: data.insumos[0]?.unidad ?? "Unid",
                 notas: "",
               });
               setPresupOpen(true);
             }}
           >
             <Plus className="h-4 w-4" />
-            Asignar presupuesto MP
+            Presupuestar ítem
           </Button>
         </div>
       </div>
@@ -289,7 +347,7 @@ export function MateriaPrimaView({
                     </td>
                     <td className="px-3 py-2.5">
                       <Badge variant="outline" className="text-[10px]">
-                        {FRP_CATEGORIA_LABELS[row.categoria]}
+                        {row.rubro}
                       </Badge>
                     </td>
                     <td className="px-3 py-2.5 text-right font-mono font-semibold text-[#0D1B2A]">
@@ -512,7 +570,7 @@ export function MateriaPrimaView({
                     </td>
                     <td className="px-3 py-2">
                       <Badge variant="outline" className="text-[10px]">
-                        {FRP_CATEGORIA_LABELS[ins.categoria]}
+                        {ins.rubro}
                       </Badge>
                     </td>
                     <td className="px-3 py-2 text-slate-600">{ins.unidad}</td>
@@ -644,18 +702,18 @@ export function MateriaPrimaView({
         </DialogContent>
       </Dialog>
 
-      {/* Dialog Nuevo Insumo */}
+      {/* Dialog Nuevo Material / Insumo */}
       <Dialog open={insumoOpen} onOpenChange={setInsumoOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Nuevo insumo de materia prima</DialogTitle>
+            <DialogTitle>Nuevo material, insumo o equipo</DialogTitle>
           </DialogHeader>
           <form onSubmit={handleSaveInsumo} className="space-y-3.5">
             <div className="grid gap-3 sm:grid-cols-3">
               <div className="space-y-1">
                 <Label>Código</Label>
                 <Input
-                  placeholder="MP-20"
+                  placeholder="MAT-01"
                   value={insumoForm.codigo}
                   onChange={(e) =>
                     setInsumoForm((prev) => ({ ...prev, codigo: e.target.value }))
@@ -663,30 +721,28 @@ export function MateriaPrimaView({
                 />
               </div>
               <div className="space-y-1 sm:col-span-2">
-                <Label>Categoría</Label>
-                <select
-                  value={insumoForm.categoria}
+                <Label>Rubro / Categoría *</Label>
+                <Input
+                  required
+                  list="frp-rubros-datalist"
+                  placeholder="Materiales, Equipos, Servicios..."
+                  value={insumoForm.rubro}
                   onChange={(e) =>
-                    setInsumoForm((prev) => ({
-                      ...prev,
-                      categoria: e.target.value as FrpCategoriaInsumo,
-                    }))
+                    setInsumoForm((prev) => ({ ...prev, rubro: e.target.value }))
                   }
-                  className="flex h-10 w-full rounded-md border border-slate-200 bg-white px-2.5 text-sm"
-                >
-                  {Object.entries(FRP_CATEGORIA_LABELS).map(([k, label]) => (
-                    <option key={k} value={k}>
-                      {label}
-                    </option>
+                />
+                <datalist id="frp-rubros-datalist">
+                  {FRP_RUBRO_SUGERIDOS.map((r) => (
+                    <option key={r} value={r} />
                   ))}
-                </select>
+                </datalist>
               </div>
             </div>
             <div className="space-y-1">
               <Label>Descripción *</Label>
               <Input
                 required
-                placeholder="Ej. Resina Ortoftálica"
+                placeholder="Ej. Cable estructurado Cat6 / Cemento / Licencia..."
                 value={insumoForm.descripcion}
                 onChange={(e) =>
                   setInsumoForm((prev) => ({

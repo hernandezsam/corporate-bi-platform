@@ -15,20 +15,6 @@ import type {
   FrpTrabajador,
 } from "@/types/frp";
 
-const DEFAULT_FRP_INSUMOS = [
-  { codigo: "MP-01", descripcion: "Velo F Tipo C 30 Gr2", unidad: "Kg", categoria: "FIBRAS", stock_actual: 0, stock_minimo: 50 },
-  { codigo: "MP-03", descripcion: "Tela 800 Biaxial", unidad: "Kg", categoria: "FIBRAS", stock_actual: 0, stock_minimo: 200 },
-  { codigo: "MP-04", descripcion: "Tela 600j HS 56KG", unidad: "Kg", categoria: "FIBRAS", stock_actual: 0, stock_minimo: 150 },
-  { codigo: "MP-06", descripcion: "Roving Unidireccional 300mm", unidad: "Kg", categoria: "FIBRAS", stock_actual: 0, stock_minimo: 100 },
-  { codigo: "MP-07", descripcion: "Roving 2200 TEX", unidad: "Kg", categoria: "FIBRAS", stock_actual: 0, stock_minimo: 250 },
-  { codigo: "MP-09", descripcion: "Resina Viniléster", unidad: "Kg", categoria: "RESINAS", stock_actual: 0, stock_minimo: 400 },
-  { codigo: "MP-10", descripcion: "Resina Isoftálica", unidad: "Kg", categoria: "RESINAS", stock_actual: 0, stock_minimo: 600 },
-  { codigo: "MP-12", descripcion: "Peróxido M-50", unidad: "Kg", categoria: "PEROXIDOS", stock_actual: 0, stock_minimo: 30 },
-  { codigo: "MP-15", descripcion: "Monoestireno", unidad: "Kg", categoria: "RESINAS", stock_actual: 0, stock_minimo: 80 },
-  { codigo: "MP-16", descripcion: "MAT-450 ECR", unidad: "Kg", categoria: "FIBRAS", stock_actual: 0, stock_minimo: 200 },
-  { codigo: "MP-18", descripcion: "Gelcoat Isoftálico", unidad: "Kg", categoria: "RESINAS", stock_actual: 0, stock_minimo: 50 },
-];
-
 export async function GET(request: Request) {
   const auth = await verifyFrpApiRequest(request);
   if (!auth.ok) {
@@ -37,21 +23,6 @@ export async function GET(request: Request) {
 
   const supabase = await createServerSupabaseClient();
   const orgId = auth.session.organizationId;
-
-  // Auto-sembrar catálogo base de insumos FRP cuando una empresa nueva abre el módulo por primera vez
-  const { count: insumosCount } = await supabase
-    .from("frp_insumos")
-    .select("id", { count: "exact", head: true })
-    .eq("organization_id", orgId);
-
-  if ((insumosCount ?? 0) === 0) {
-    await supabase.from("frp_insumos").insert(
-      DEFAULT_FRP_INSUMOS.map((item) => ({
-        ...item,
-        organization_id: orgId,
-      }))
-    );
-  }
 
   const [
     proyectosRes,
@@ -164,6 +135,7 @@ export async function GET(request: Request) {
     })),
     insumos: ((insumosRes.data ?? []) as FrpInsumo[]).map((i) => ({
       ...i,
+      rubro: i.rubro || i.categoria || "Materiales",
       stock_actual: Number(i.stock_actual ?? 0),
       stock_minimo: Number(i.stock_minimo ?? 0),
     })),

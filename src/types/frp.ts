@@ -46,6 +46,7 @@ export interface FrpInsumo {
   descripcion: string;
   unidad: string;
   categoria: FrpCategoriaInsumo;
+  rubro: string;
   stock_actual: number;
   stock_minimo: number;
   activo: boolean;
@@ -183,6 +184,7 @@ export interface FrpBalanceRow {
   codigo: string;
   descripcion: string;
   categoria: FrpCategoriaInsumo;
+  rubro: string;
   unidad: string;
   presupuestado: number;
   proyectado: number;
@@ -247,9 +249,31 @@ export const FRP_ESTADO_REQ_LABELS: Record<FrpEstadoRequisicion, string> = {
   anulada: "Anulada",
 };
 
+export const FRP_TIPO_PROYECTO_LABELS: Record<FrpTipoProyecto, string> = {
+  Obra: "Obra / Terreno",
+  Planta: "Operación / Planta",
+  Servicio: "Servicio / Proyecto",
+};
+
+export const FRP_RUBRO_SUGERIDOS: string[] = [
+  "Materiales",
+  "Insumos",
+  "Equipos",
+  "Repuestos",
+  "Herramientas",
+  "Consumibles",
+  "Servicios",
+  "Aceros",
+  "Maderas",
+  "Fibras",
+  "Resinas",
+  "Peróxidos",
+  "Otros",
+];
+
 export const FRP_TIPO_MOV_LABELS: Record<FrpTipoMovimiento, string> = {
-  ingreso_mp: "Ingreso MP",
-  consumo_mp: "Consumo MP",
-  despacho: "Despacho a Obra",
+  ingreso_mp: "Ingreso Material",
+  consumo_mp: "Consumo / Salida",
+  despacho: "Despacho / Entrega",
   ajuste_stock: "Ajuste de Stock",
 };

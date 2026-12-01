@@ -30,7 +30,7 @@ const APP_REGISTRY: Record<string, ComponentType<RegisteredModuleProps>> = {
     {
       loading: () =>
         createElement(ModuleLoading, {
-          label: "Cargando Control de Proyectos y Planta (FRP)...",
+          label: "Cargando Gestión de Proyectos y Operaciones...",
         }),
     }
   ),

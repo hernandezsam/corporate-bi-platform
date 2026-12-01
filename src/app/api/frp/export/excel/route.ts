@@ -151,7 +151,7 @@ export async function GET(request: Request) {
   );
 
   const wb = new ExcelJS.Workbook();
-  wb.creator = "Findex Intranet — Control de Proyectos FRP";
+  wb.creator = "Findex Intranet — Gestión de Proyectos y Operaciones";
   wb.created = new Date();
 
   // 1. Hoja Resumen
@@ -240,12 +240,12 @@ export async function GET(request: Request) {
     });
   }
 
-  // 4. Hoja Balance Materia Prima
-  const wsMp = wb.addWorksheet("Balance Materia Prima");
+  // 4. Hoja Balance Materiales e Insumos
+  const wsMp = wb.addWorksheet("Balance Materiales");
   wsMp.columns = [
     { header: "Código", key: "codigo", width: 12 },
-    { header: "Insumo", key: "descripcion", width: 32 },
-    { header: "Categoría", key: "categoria", width: 14 },
+    { header: "Material / Insumo", key: "descripcion", width: 32 },
+    { header: "Rubro", key: "categoria", width: 14 },
     { header: "Unidad", key: "unidad", width: 10 },
     { header: "Presupuestado", key: "presup", width: 15 },
     { header: "Proyectado", key: "proy", width: 14 },
@@ -272,7 +272,7 @@ export async function GET(request: Request) {
     wsMp.addRow({
       codigo: ins.codigo,
       descripcion: ins.descripcion,
-      categoria: ins.categoria,
+      categoria: (ins.rubro as string) || (ins.categoria as string),
       unidad: ins.unidad,
       presup,
       proy,
@@ -372,7 +372,7 @@ export async function GET(request: Request) {
 
   const buffer = await wb.xlsx.writeBuffer();
   const dateStamp = new Date().toISOString().slice(0, 10);
-  const fileName = `Reporte_FRP_${dateStamp}.xlsx`;
+  const fileName = `Reporte_Proyectos_Operaciones_${dateStamp}.xlsx`;
 
   return new NextResponse(Buffer.from(buffer), {
     status: 200,

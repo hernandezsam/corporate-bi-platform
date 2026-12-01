@@ -72,6 +72,7 @@ export function computeFrpBalance(
       codigo: ins.codigo,
       descripcion: ins.descripcion,
       categoria: ins.categoria,
+      rubro: ins.rubro || ins.categoria,
       unidad: ins.unidad,
       presupuestado: Math.round(presupuestado * 100) / 100,
       proyectado: Math.round(proyectado * 100) / 100,

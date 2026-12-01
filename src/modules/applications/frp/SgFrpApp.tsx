@@ -46,10 +46,10 @@ const NAV_ITEMS: { id: FrpTab; label: string; icon: typeof LayoutDashboard }[] =
   { id: "dashboard", label: "Dashboard Ejecutivo", icon: LayoutDashboard },
   { id: "proyectos", label: "Portafolio Proyectos", icon: FolderKanban },
   { id: "gantt", label: "Cronograma Gantt", icon: GanttChart },
-  { id: "materia-prima", label: "Materia Prima y Balance", icon: Package },
+  { id: "materia-prima", label: "Materiales e Insumos", icon: Package },
   { id: "requisiciones", label: "Requisiciones (OC)", icon: ShoppingCart },
   { id: "logistica", label: "Logística y Stock", icon: Truck },
-  { id: "hh", label: "HH Diarias", icon: Clock },
+  { id: "hh", label: "HH Diarias (% / HH)", icon: Clock },
   { id: "informes", label: "Informes y Exportación", icon: FileBarChart },
 ];
 
@@ -122,7 +122,7 @@ export default function SgFrpApp({ module }: RegisteredModuleProps) {
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `Reporte_FRP_${new Date().toISOString().slice(0, 10)}.xlsx`;
+      a.download = `Reporte_Proyectos_Operaciones_${new Date().toISOString().slice(0, 10)}.xlsx`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -144,7 +144,7 @@ export default function SgFrpApp({ module }: RegisteredModuleProps) {
         <div className="flex flex-col items-center gap-3 text-slate-500">
           <Loader2 className="h-7 w-7 animate-spin text-[#159F91]" />
           <p className="text-sm font-medium">
-            Cargando Control de Proyectos y Planta (FRP)...
+            Cargando Gestión de Proyectos y Operaciones...
           </p>
         </div>
       </div>
@@ -186,7 +186,7 @@ export default function SgFrpApp({ module }: RegisteredModuleProps) {
             </div>
             <div className="min-w-0">
               <p className="truncate text-sm font-bold tracking-tight">
-                CONTROL PLANTA FRP
+                PROYECTOS Y OPERACIONES
               </p>
               <p className="truncate text-[11px] text-slate-300">
                 {data.organization.name}

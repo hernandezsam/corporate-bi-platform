@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import {
   CalendarDays,
   Clock,
@@ -9,6 +9,7 @@ import {
   Grid3X3,
   List,
   Loader2,
+  Percent,
   Save,
   Sliders,
   Trash2,
@@ -43,10 +44,11 @@ interface HhDiariasViewProps {
 }
 
 type HhSubTab = "grilla" | "lista" | "trabajadores" | "patron";
+type HhInputMode = "horas" | "porcentaje";
 
 interface DayItem {
   fecha: string;
-  dow: number; // 0=Dom..6=Sab
+  dow: number;
   label: string;
   dayName: string;
   weekKey: string;
@@ -135,8 +137,8 @@ export function HhDiariasView({
   onNotify,
 }: HhDiariasViewProps) {
   const [subTab, setSubTab] = useState<HhSubTab>("grilla");
+  const [inputMode, setInputMode] = useState<HhInputMode>("porcentaje");
 
-  // Rango por defecto: semana actual (lunes a viernes) + semana siguiente (12 días)
   const defaultRange = useMemo(() => {
     const mon = getMondayOfWeek(new Date());
     const fri2 = new Date(mon);
@@ -156,31 +158,37 @@ export function HhDiariasView({
     setPatron(data.hhPatron);
   }, [data.hhPatron]);
 
-  function patronForDow(dow: number): number {
-    switch (dow) {
-      case 0:
-        return patron.domingo;
-      case 1:
-        return patron.lunes;
-      case 2:
-        return patron.martes;
-      case 3:
-        return patron.miercoles;
-      case 4:
-        return patron.jueves;
-      case 5:
-        return patron.viernes;
-      case 6:
-        return patron.sabado;
-      default:
-        return 9;
-    }
-  }
+  const patronForDow = useCallback(
+    (dow: number): number => {
+      switch (dow) {
+        case 0:
+          return patron.domingo;
+        case 1:
+          return patron.lunes;
+        case 2:
+          return patron.martes;
+        case 3:
+          return patron.miercoles;
+        case 4:
+          return patron.jueves;
+        case 5:
+          return patron.viernes;
+        case 6:
+          return patron.sabado;
+        default:
+          return 9;
+      }
+    },
+    [patron]
+  );
 
-  function patronForIsoDate(iso: string): number {
-    const d = new Date(`${iso}T00:00:00`);
-    return Number.isNaN(d.getTime()) ? patron.lunes : patronForDow(d.getDay());
-  }
+  const patronForIsoDate = useCallback(
+    (iso: string): number => {
+      const d = new Date(`${iso}T00:00:00`);
+      return Number.isNaN(d.getTime()) ? patron.lunes : patronForDow(d.getDay());
+    },
+    [patron.lunes, patronForDow]
+  );
 
   const totalSemanalPatron =
     patron.lunes +
@@ -214,7 +222,6 @@ export function HhDiariasView({
     }
   }
 
-  // Lista combinada de trabajadores (nómina + nombres ya existentes en registros HH)
   const allWorkers = useMemo(() => {
     const map = new Map<
       string,
@@ -233,7 +240,7 @@ export function HhDiariasView({
         map.set(h.trabajador_nombre, {
           id: h.trabajador_id,
           nombre: h.trabajador_nombre,
-          cargo: "Operador",
+          cargo: "Especialista",
           activo: true,
         });
       }
@@ -247,7 +254,6 @@ export function HhDiariasView({
   const [workerPickerOpen, setWorkerPickerOpen] = useState(false);
   const [workerSearch, setWorkerSearch] = useState("");
 
-  // Seleccionar todos los trabajadores activos inicialmente cuando cargan
   useEffect(() => {
     if (selectedWorkers.length === 0 && allWorkers.length > 0) {
       setSelectedWorkers(
@@ -285,15 +291,31 @@ export function HhDiariasView({
       }));
   }, [dias]);
 
-  // Estado editable de la grilla:
-  // normalKey = `${workerName}||${proyectoId}||${fecha}` -> string
-  // extraKey  = `${workerName}||${fecha}` -> string
+  // Celdas de la grilla (normalCells guarda HH exactas; pctCells guarda % editable)
   const [normalCells, setNormalCells] = useState<Record<string, string>>({});
+  const [pctCells, setPctCells] = useState<Record<string, string>>({});
   const [extraCells, setExtraCells] = useState<Record<string, string>>({});
   const [dirtyGrid, setDirtyGrid] = useState(false);
   const [savingGrid, setSavingGrid] = useState(false);
 
-  // Hidratar la grilla desde data.hhDiarias cada vez que cambian los datos o el rango
+  const buildPctMapFromHours = useCallback(
+    (hoursMap: Record<string, string>): Record<string, string> => {
+      const out: Record<string, string> = {};
+      for (const [k, rawH] of Object.entries(hoursMap)) {
+        const h = Number(String(rawH).replace(",", "."));
+        if (!Number.isFinite(h) || h <= 0) continue;
+        const fecha = k.split("||")[2];
+        const expected = patronForIsoDate(fecha);
+        if (expected > 0) {
+          const pct = Math.round((h / expected) * 1000) / 10;
+          out[k] = String(pct);
+        }
+      }
+      return out;
+    },
+    [patronForIsoDate]
+  );
+
   useEffect(() => {
     const nextNormal: Record<string, number> = {};
     const nextExtra: Record<string, number> = {};
@@ -310,21 +332,58 @@ export function HhDiariasView({
 
     const nStr: Record<string, string> = {};
     for (const [k, v] of Object.entries(nextNormal)) {
-      if (v > 0) nStr[k] = String(v);
+      if (v > 0) nStr[k] = String(Math.round(v * 100) / 100);
     }
     const eStr: Record<string, string> = {};
     for (const [k, v] of Object.entries(nextExtra)) {
-      if (v > 0) eStr[k] = String(v);
+      if (v > 0) eStr[k] = String(Math.round(v * 100) / 100);
     }
 
     setNormalCells(nStr);
+    setPctCells(buildPctMapFromHours(nStr));
     setExtraCells(eStr);
     setDirtyGrid(false);
-  }, [data.hhDiarias, desde, hasta]);
+  }, [data.hhDiarias, desde, hasta, buildPctMapFromHours]);
+
+  function switchInputMode(next: HhInputMode) {
+    if (next === "porcentaje") {
+      setPctCells(buildPctMapFromHours(normalCells));
+    }
+    setInputMode(next);
+  }
 
   function getNum(raw: string | undefined): number {
     const n = Number(String(raw ?? "").replace(",", "."));
     return Number.isFinite(n) && n > 0 ? n : 0;
+  }
+
+  function handleChangeHoursCell(key: string, value: string, dow: number) {
+    setNormalCells((prev) => ({ ...prev, [key]: value }));
+    const h = getNum(value);
+    const expected = patronForDow(dow);
+    setPctCells((prev) => ({
+      ...prev,
+      [key]:
+        h > 0 && expected > 0
+          ? String(Math.round((h / expected) * 1000) / 10)
+          : "",
+    }));
+    setDirtyGrid(true);
+  }
+
+  function handleChangePctCell(key: string, value: string, dow: number) {
+    setPctCells((prev) => ({ ...prev, [key]: value }));
+    const pct = getNum(value);
+    const expected = patronForDow(dow);
+    const hours =
+      pct > 0 && expected > 0
+        ? Math.round((pct / 100) * expected * 100) / 100
+        : 0;
+    setNormalCells((prev) => ({
+      ...prev,
+      [key]: hours > 0 ? String(hours) : "",
+    }));
+    setDirtyGrid(true);
   }
 
   function workerDayNormal(workerName: string, fecha: string): number {
@@ -332,6 +391,18 @@ export function HhDiariasView({
       (sum, p) => sum + getNum(normalCells[`${workerName}||${p.id}||${fecha}`]),
       0
     );
+  }
+
+  function workerDayPct(workerName: string, fecha: string, dow: number): number {
+    if (inputMode === "porcentaje") {
+      return gridProyectos.reduce(
+        (sum, p) => sum + getNum(pctCells[`${workerName}||${p.id}||${fecha}`]),
+        0
+      );
+    }
+    const exp = patronForDow(dow);
+    if (exp <= 0) return 0;
+    return Math.round((workerDayNormal(workerName, fecha) / exp) * 1000) / 10;
   }
 
   function workerDayExtra(workerName: string, fecha: string): number {
@@ -357,8 +428,7 @@ export function HhDiariasView({
   }
 
   const activeGridWorkers = useMemo(
-    () =>
-      allWorkers.filter((w) => selectedWorkers.includes(w.nombre)),
+    () => allWorkers.filter((w) => selectedWorkers.includes(w.nombre)),
     [allWorkers, selectedWorkers]
   );
 
@@ -445,21 +515,38 @@ export function HhDiariasView({
   function handleExportCsvRange() {
     const proyMap = new Map(data.proyectos.map((p) => [p.id, p.codigo]));
     const rows = [
-      ["Fecha", "Trabajador", "Proyecto", "HH Normales", "HH Extras", "Total", "Actividad"],
+      [
+        "Fecha",
+        "Trabajador",
+        "Proyecto",
+        "HH Normales",
+        "% Jornada",
+        "HH Extras",
+        "Total HH",
+        "Actividad",
+      ],
       ...data.hhDiarias
         .filter((h) => h.fecha >= desde && h.fecha <= hasta)
-        .map((h) => [
-          h.fecha,
-          h.trabajador_nombre,
-          proyMap.get(h.proyecto_id) ?? "",
-          String(h.horas_normales),
-          String(h.horas_extras),
-          String(h.horas_normales + h.horas_extras),
-          h.actividad.replace(/"/g, '""'),
-        ]),
+        .map((h) => {
+          const exp = patronForIsoDate(h.fecha);
+          const pct =
+            exp > 0 ? Math.round((h.horas_normales / exp) * 1000) / 10 : 0;
+          return [
+            h.fecha,
+            h.trabajador_nombre,
+            proyMap.get(h.proyecto_id) ?? "",
+            String(h.horas_normales),
+            `${pct}%`,
+            String(h.horas_extras),
+            String(h.horas_normales + h.horas_extras),
+            h.actividad.replace(/"/g, '""'),
+          ];
+        }),
     ];
     const csv = rows.map((r) => r.map((c) => `"${c}"`).join(";")).join("\n");
-    const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
+    const blob = new Blob(["\uFEFF" + csv], {
+      type: "text/csv;charset=utf-8;",
+    });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -475,8 +562,12 @@ export function HhDiariasView({
       : data.proyectos[0]?.id ?? "";
 
   const [hhOpen, setHhOpen] = useState(false);
+  const [modalMode, setModalMode] = useState<HhInputMode>("porcentaje");
+  const [modalPct, setModalPct] = useState<number>(100);
   const [workerOpen, setWorkerOpen] = useState(false);
-  const [editingWorker, setEditingWorker] = useState<FrpTrabajador | null>(null);
+  const [editingWorker, setEditingWorker] = useState<FrpTrabajador | null>(
+    null
+  );
   const [saving, setSaving] = useState(false);
 
   const [hhForm, setHhForm] = useState({
@@ -492,8 +583,8 @@ export function HhDiariasView({
   const [workerForm, setWorkerForm] = useState({
     nombre: "",
     rut: "",
-    cargo: "Operador FRP",
-    planta: "Planta Principal",
+    cargo: "Especialista",
+    planta: "Sede Principal",
     activo: true,
   });
 
@@ -502,8 +593,8 @@ export function HhDiariasView({
     setWorkerForm({
       nombre: "",
       rut: "",
-      cargo: "Operador FRP",
-      planta: "Planta Principal",
+      cargo: "Especialista",
+      planta: "Sede Principal",
       activo: true,
     });
     setWorkerOpen(true);
@@ -560,12 +651,19 @@ export function HhDiariasView({
   async function handleSaveHh(e: React.FormEvent) {
     e.preventDefault();
     setSaving(true);
+    const expectedDay = patronForIsoDate(hhForm.fecha);
+    const resolvedHours =
+      modalMode === "porcentaje"
+        ? Math.round((modalPct / 100) * expectedDay * 100) / 100
+        : hhForm.horas_normales;
+
     try {
       await frpFetch(moduleId, "/api/frp/hh", {
         method: "POST",
         body: JSON.stringify({
           action: "create_hh",
           ...hhForm,
+          horas_normales: resolvedHours,
           proyecto_id: hhForm.proyecto_id || effectiveProjectId,
           trabajador_id: hhForm.trabajador_id || null,
         }),
@@ -636,7 +734,7 @@ export function HhDiariasView({
 
   return (
     <div className="space-y-4">
-      {/* Barra de controles de rango, trabajadores y sub-vistas (idéntica a SG Jorge) */}
+      {/* Barra de controles */}
       <div className="space-y-3 rounded-xl border border-slate-200/80 bg-white p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -646,7 +744,7 @@ export function HhDiariasView({
                 { id: "lista", label: "Lista diaria", icon: List },
                 {
                   id: "trabajadores",
-                  label: `Trabajadores (${data.trabajadores.length})`,
+                  label: `Equipo (${data.trabajadores.length})`,
                   icon: Users,
                 },
                 { id: "patron", label: "Patrón y jornada", icon: Sliders },
@@ -672,6 +770,36 @@ export function HhDiariasView({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {/* Switcher Porcentaje (%) vs Horas (HH) */}
+            {subTab === "grilla" && (
+              <div className="inline-flex items-center rounded-lg border border-[#159F91]/35 bg-[#EBF7F5]/60 p-0.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => switchInputMode("porcentaje")}
+                  className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-semibold transition ${
+                    inputMode === "porcentaje"
+                      ? "bg-[#0D1B2A] text-white shadow-sm"
+                      : "text-slate-600 hover:text-[#0D1B2A]"
+                  }`}
+                >
+                  <Percent className="h-3 w-3" />
+                  Porcentaje (%)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => switchInputMode("horas")}
+                  className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-semibold transition ${
+                    inputMode === "horas"
+                      ? "bg-[#0D1B2A] text-white shadow-sm"
+                      : "text-slate-600 hover:text-[#0D1B2A]"
+                  }`}
+                >
+                  <Clock className="h-3 w-3" />
+                  Horas (HH)
+                </button>
+              </div>
+            )}
+
             <Button
               type="button"
               variant="outline"
@@ -680,7 +808,7 @@ export function HhDiariasView({
               onClick={openNewWorker}
             >
               <UserPlus className="h-3.5 w-3.5 text-[#159F91]" />
-              Nuevo trabajador
+              Nuevo integrante
             </Button>
             <Button
               type="button"
@@ -690,7 +818,7 @@ export function HhDiariasView({
               onClick={handleExportCsvRange}
             >
               <Download className="h-3.5 w-3.5 text-slate-600" />
-              Exportar CSV rango
+              CSV rango
             </Button>
           </div>
         </div>
@@ -735,12 +863,12 @@ export function HhDiariasView({
                   className="h-8 text-xs"
                   onClick={() => setWorkerPickerOpen((v) => !v)}
                 >
-                  Trabajadores: {selectedWorkers.length} / {allWorkers.length} ▾
+                  Equipo: {selectedWorkers.length} / {allWorkers.length} ▾
                 </Button>
                 {workerPickerOpen && (
                   <div className="absolute left-0 top-9 z-30 w-64 rounded-lg border border-slate-200 bg-white p-3 shadow-lg space-y-2">
                     <Input
-                      placeholder="Buscar trabajador..."
+                      placeholder="Buscar integrante..."
                       value={workerSearch}
                       onChange={(e) => setWorkerSearch(e.target.value)}
                       className="h-8 text-xs"
@@ -810,8 +938,11 @@ export function HhDiariasView({
             {subTab === "grilla" && (
               <div className="ml-auto flex items-center gap-2">
                 <span className="text-slate-500">
-                  <b>{activeGridWorkers.length}</b> trab. · <b>{dias.length}</b>{" "}
-                  días · <b className="text-[#159F91]">{formatNum(grandTotalGrid)} HH</b>
+                  <b>{activeGridWorkers.length}</b> pers. ·{" "}
+                  <b>{dias.length}</b> días ·{" "}
+                  <b className="text-[#159F91]">
+                    {formatNum(grandTotalGrid)} HH
+                  </b>
                 </span>
                 <Button
                   type="button"
@@ -842,7 +973,7 @@ export function HhDiariasView({
       </div>
 
       {/* ================================================================= */}
-      {/* SUB-VISTA 1: GRILLA MATRICIAL (Trabajador × Proyectos × Días/Sem) */}
+      {/* SUB-VISTA 1: GRILLA MATRICIAL (Porcentaje % o Horas HH)           */}
       {/* ================================================================= */}
       {subTab === "grilla" && (
         <div className="space-y-4">
@@ -852,7 +983,7 @@ export function HhDiariasView({
                 <p>
                   {gridProyectos.length === 0
                     ? "Primero crea al menos un proyecto activo en Portafolio Proyectos para cargar HH en la grilla."
-                    : "Agrega al menos un trabajador en Nómina o selecciona trabajadores arriba para habilitar la grilla diaria."}
+                    : "Agrega al menos un integrante en Equipo o selecciónalo arriba para habilitar la grilla diaria."}
                 </p>
                 {allWorkers.length === 0 && (
                   <Button
@@ -862,25 +993,37 @@ export function HhDiariasView({
                     className="bg-[#0D1B2A]"
                   >
                     <UserPlus className="h-4 w-4" />
-                    Agregar primer trabajador
+                    Agregar primer integrante
                   </Button>
                 )}
               </CardContent>
             </Card>
           ) : (
             <>
-              {/* Resumen semanal por trabajador */}
+              {inputMode === "porcentaje" && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#159F91]/30 bg-[#EBF7F5]/65 px-3.5 py-2 text-xs text-[#0D1B2A]">
+                  <span>
+                    <strong>Modo Porcentaje (%):</strong> ingresa la distribución
+                    diaria por proyecto (ej. 50% + 50% = 100%). El sistema
+                    convierte automáticamente cada celda a HH según el patrón de
+                    ese día de la semana (puedes cambiar a <strong>Horas (HH)</strong>{" "}
+                    en cualquier momento).
+                  </span>
+                </div>
+              )}
+
+              {/* Resumen semanal */}
               <Card className="border-slate-200/90 overflow-hidden">
                 <CardHeader className="py-2.5 bg-slate-50 border-b border-slate-200">
                   <CardTitle className="text-xs font-semibold uppercase tracking-wider text-slate-600">
-                    Resumen Semanal de HH ({desde} → {hasta})
+                    Resumen Semanal Equivalente en HH ({desde} → {hasta})
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="p-0 overflow-x-auto">
                   <table className="w-full min-w-[600px] text-left text-xs">
                     <thead className="border-b border-slate-200 bg-white text-[11px] font-semibold text-slate-600">
                       <tr>
-                        <th className="px-4 py-2">Trabajador</th>
+                        <th className="px-4 py-2">Integrante</th>
                         {semanas.map((s) => (
                           <th
                             key={s.lunes}
@@ -889,9 +1032,9 @@ export function HhDiariasView({
                             {s.label}
                           </th>
                         ))}
-                        <th className="px-3 py-2 text-right">Normal</th>
+                        <th className="px-3 py-2 text-right">Normal (HH)</th>
                         <th className="px-3 py-2 text-right text-[#D99A55]">
-                          Extras
+                          Extras (HH)
                         </th>
                         <th className="px-4 py-2 text-right font-bold text-[#0D1B2A]">
                           Total HH
@@ -942,7 +1085,10 @@ export function HhDiariasView({
                           rowSpan={2}
                           className="sticky left-0 z-20 min-w-[210px] border-r border-white/15 bg-[#0D1B2A] px-3 py-2 text-left font-semibold"
                         >
-                          Trabajador / Proyecto
+                          Integrante / Proyecto{" "}
+                          <span className="ml-1 rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px] text-[#5EEAD4]">
+                            {inputMode === "porcentaje" ? "%" : "HH"}
+                          </span>
                         </th>
                         {semanas.map((s) => (
                           <th
@@ -955,9 +1101,9 @@ export function HhDiariasView({
                         ))}
                         <th
                           rowSpan={2}
-                          className="min-w-[68px] px-2 py-2 text-right font-semibold"
+                          className="min-w-[74px] px-2 py-2 text-right font-semibold"
                         >
-                          Total
+                          Total HH
                         </th>
                       </tr>
                       <tr className="border-b border-slate-200 bg-slate-100 text-[10px] font-semibold text-slate-600">
@@ -967,7 +1113,7 @@ export function HhDiariasView({
                             <th
                               key={d.fecha}
                               title={`Patrón ${d.dayName}: ${formatNum(expH)}h`}
-                              className={`min-w-[56px] border-r border-slate-200 px-1 py-1.5 text-center ${
+                              className={`min-w-[58px] border-r border-slate-200 px-1 py-1.5 text-center ${
                                 d.dow === 0 || d.dow === 6 ? "bg-amber-50/70" : ""
                               }`}
                             >
@@ -993,7 +1139,7 @@ export function HhDiariasView({
                           workerTotalExtra(w.nombre);
                         return (
                           <Fragment key={w.nombre}>
-                            {/* Fila cabecera de trabajador */}
+                            {/* Fila cabecera del integrante */}
                             <tr className="border-t-2 border-slate-300 bg-[#EBF7F5]/75">
                               <td className="sticky left-0 z-10 border-r border-slate-200 bg-[#EBF7F5] px-3 py-2 font-bold text-[#0D1B2A]">
                                 {w.nombre}
@@ -1002,18 +1148,29 @@ export function HhDiariasView({
                                 </span>
                               </td>
                               {dias.map((d) => {
-                                const daySum = workerDayNormal(w.nombre, d.fecha);
+                                const daySumH = workerDayNormal(
+                                  w.nombre,
+                                  d.fecha
+                                );
+                                const daySumPct = workerDayPct(
+                                  w.nombre,
+                                  d.fecha,
+                                  d.dow
+                                );
                                 const expectedDay = patronForDow(d.dow);
                                 const diffWarn =
-                                  daySum > 0 &&
-                                  Math.abs(daySum - expectedDay) > 0.01;
+                                  inputMode === "porcentaje"
+                                    ? daySumPct > 0 &&
+                                      Math.abs(daySumPct - 100) > 0.5
+                                    : daySumH > 0 &&
+                                      Math.abs(daySumH - expectedDay) > 0.01;
                                 return (
                                   <td
                                     key={d.fecha}
                                     title={
-                                      diffWarn
-                                        ? `Suma normal (${formatNum(daySum)}h) distinta al patrón de ${d.dayName} (${formatNum(expectedDay)}h)`
-                                        : `Patrón ${d.dayName}: ${formatNum(expectedDay)}h`
+                                      inputMode === "porcentaje"
+                                        ? `${formatNum(daySumPct)}% = ${formatNum(daySumH)} HH (patrón ${d.dayName}: ${formatNum(expectedDay)}h)`
+                                        : `${formatNum(daySumH)} HH (patrón ${d.dayName}: ${formatNum(expectedDay)}h)`
                                     }
                                     className={`border-r border-slate-200 px-1 py-1.5 text-center font-mono text-[11px] font-bold ${
                                       diffWarn
@@ -1021,7 +1178,13 @@ export function HhDiariasView({
                                         : "text-[#0F7E73]"
                                     }`}
                                   >
-                                    {daySum > 0 ? formatNum(daySum) : "—"}
+                                    {inputMode === "porcentaje"
+                                      ? daySumPct > 0
+                                        ? `${formatNum(daySumPct)}%`
+                                        : "—"
+                                      : daySumH > 0
+                                        ? formatNum(daySumH)
+                                        : "—"}
                                   </td>
                                 );
                               })}
@@ -1030,9 +1193,9 @@ export function HhDiariasView({
                               </td>
                             </tr>
 
-                            {/* Filas de cada proyecto */}
+                            {/* Filas por proyecto */}
                             {gridProyectos.map((p) => {
-                              const proyRowSum = dias.reduce(
+                              const proyRowSumH = dias.reduce(
                                 (s, d) =>
                                   s +
                                   getNum(
@@ -1055,41 +1218,80 @@ export function HhDiariasView({
                                   </td>
                                   {dias.map((d) => {
                                     const key = `${w.nombre}||${p.id}||${d.fecha}`;
+                                    const expH = patronForDow(d.dow);
+                                    const disabledPctDay =
+                                      inputMode === "porcentaje" && expH <= 0;
+                                    const cellHours = getNum(normalCells[key]);
                                     return (
                                       <td
                                         key={d.fecha}
+                                        title={
+                                          disabledPctDay
+                                            ? `${d.dayName} tiene patrón 0h. Cambia a modo Horas o ajusta el patrón semanal.`
+                                            : inputMode === "porcentaje" &&
+                                                cellHours > 0
+                                              ? `Equivale a ${formatNum(cellHours)} HH`
+                                              : undefined
+                                        }
                                         className="border-r border-slate-100 p-0.5 text-center"
                                       >
                                         <input
                                           type="number"
                                           min={0}
-                                          max={24}
-                                          step="0.5"
-                                          value={normalCells[key] ?? ""}
-                                          onChange={(ev) => {
-                                            setNormalCells((prev) => ({
-                                              ...prev,
-                                              [key]: ev.target.value,
-                                            }));
-                                            setDirtyGrid(true);
-                                          }}
-                                          placeholder="·"
-                                          className="h-7 w-12 rounded border border-transparent bg-transparent text-center font-mono text-xs text-[#0D1B2A] hover:border-slate-200 focus:border-[#159F91] focus:bg-white focus:outline-none"
+                                          max={
+                                            inputMode === "porcentaje"
+                                              ? 200
+                                              : 24
+                                          }
+                                          step={
+                                            inputMode === "porcentaje"
+                                              ? "5"
+                                              : "0.5"
+                                          }
+                                          disabled={disabledPctDay}
+                                          value={
+                                            inputMode === "porcentaje"
+                                              ? (pctCells[key] ?? "")
+                                              : (normalCells[key] ?? "")
+                                          }
+                                          onChange={(ev) =>
+                                            inputMode === "porcentaje"
+                                              ? handleChangePctCell(
+                                                  key,
+                                                  ev.target.value,
+                                                  d.dow
+                                                )
+                                              : handleChangeHoursCell(
+                                                  key,
+                                                  ev.target.value,
+                                                  d.dow
+                                                )
+                                          }
+                                          placeholder={
+                                            disabledPctDay
+                                              ? "0h"
+                                              : inputMode === "porcentaje"
+                                                ? "%"
+                                                : "·"
+                                          }
+                                          className="h-7 w-13 rounded border border-transparent bg-transparent text-center font-mono text-xs text-[#0D1B2A] hover:border-slate-200 focus:border-[#159F91] focus:bg-white focus:outline-none disabled:cursor-not-allowed disabled:opacity-40"
                                         />
                                       </td>
                                     );
                                   })}
                                   <td className="px-2 py-1 text-right font-mono text-slate-600">
-                                    {proyRowSum > 0 ? formatNum(proyRowSum) : "—"}
+                                    {proyRowSumH > 0
+                                      ? formatNum(proyRowSumH)
+                                      : "—"}
                                   </td>
                                 </tr>
                               );
                             })}
 
-                            {/* Fila Horas Extras del trabajador */}
+                            {/* Fila Horas Extras (siempre en HH) */}
                             <tr className="border-b border-slate-200 bg-amber-50/30">
                               <td className="sticky left-0 z-10 border-r border-slate-200 bg-amber-50/50 px-3 py-1 pl-6 text-[11px] font-semibold text-[#B97A35]">
-                                + Horas extras
+                                + Horas extras (HH)
                               </td>
                               {dias.map((d) => {
                                 const key = `${w.nombre}||${d.fecha}`;
@@ -1112,7 +1314,7 @@ export function HhDiariasView({
                                         setDirtyGrid(true);
                                       }}
                                       placeholder="·"
-                                      className="h-7 w-12 rounded border border-transparent bg-transparent text-center font-mono text-xs text-[#B97A35] hover:border-amber-200 focus:border-[#D99A55] focus:bg-white focus:outline-none"
+                                      className="h-7 w-13 rounded border border-transparent bg-transparent text-center font-mono text-xs text-[#B97A35] hover:border-amber-200 focus:border-[#D99A55] focus:bg-white focus:outline-none"
                                     />
                                   </td>
                                 );
@@ -1136,7 +1338,7 @@ export function HhDiariasView({
       )}
 
       {/* ================================================================= */}
-      {/* SUB-VISTA 2: LISTA DIARIA (AppSheet / Tabla)                      */}
+      {/* SUB-VISTA 2: LISTA DIARIA                                         */}
       {/* ================================================================= */}
       {subTab === "lista" && (
         <Card className="border-slate-200/90 overflow-hidden">
@@ -1152,6 +1354,8 @@ export function HhDiariasView({
               onClick={() => {
                 const firstW = data.trabajadores[0];
                 const todayIso = new Date().toISOString().slice(0, 10);
+                setModalMode(inputMode);
+                setModalPct(100);
                 setHhForm({
                   fecha: todayIso,
                   proyecto_id: effectiveProjectId,
@@ -1174,52 +1378,63 @@ export function HhDiariasView({
                 Sin registros en el rango seleccionado ({desde} → {hasta}).
               </p>
             ) : (
-              <table className="w-full min-w-[640px] text-left text-xs">
+              <table className="w-full min-w-[680px] text-left text-xs">
                 <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-600">
                   <tr>
                     <th className="px-4 py-2.5">Fecha</th>
                     <th className="px-3 py-2.5">Proyecto</th>
-                    <th className="px-3 py-2.5">Trabajador</th>
-                    <th className="px-3 py-2.5 text-right">Normales</th>
+                    <th className="px-3 py-2.5">Integrante</th>
+                    <th className="px-3 py-2.5 text-right">Normales (HH)</th>
+                    <th className="px-3 py-2.5 text-right">% Día</th>
                     <th className="px-3 py-2.5 text-right">Extras</th>
                     <th className="px-3 py-2.5">Actividad</th>
                     <th className="px-4 py-2.5 text-right">Acción</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {hhListFiltered.map((h) => (
-                    <tr key={h.id} className="hover:bg-slate-50/70">
-                      <td className="px-4 py-2 font-mono text-slate-500">
-                        {h.fecha}
-                      </td>
-                      <td className="px-3 py-2 font-mono text-[11px] text-[#159F91]">
-                        {proyMap.get(h.proyecto_id)}
-                      </td>
-                      <td className="px-3 py-2 font-medium text-[#0D1B2A]">
-                        {h.trabajador_nombre}
-                      </td>
-                      <td className="px-3 py-2 text-right font-mono">
-                        {formatNum(h.horas_normales)}
-                      </td>
-                      <td className="px-3 py-2 text-right font-mono text-[#D99A55]">
-                        {formatNum(h.horas_extras)}
-                      </td>
-                      <td className="px-3 py-2 text-slate-600">
-                        {h.actividad || "—"}
-                      </td>
-                      <td className="px-4 py-2 text-right">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          className="h-7 w-7"
-                          onClick={() => handleDeleteHh(h.id)}
-                        >
-                          <Trash2 className="h-3.5 w-3.5 text-red-500" />
-                        </Button>
-                      </td>
-                    </tr>
-                  ))}
+                  {hhListFiltered.map((h) => {
+                    const exp = patronForIsoDate(h.fecha);
+                    const pct =
+                      exp > 0
+                        ? Math.round((h.horas_normales / exp) * 1000) / 10
+                        : 0;
+                    return (
+                      <tr key={h.id} className="hover:bg-slate-50/70">
+                        <td className="px-4 py-2 font-mono text-slate-500">
+                          {h.fecha}
+                        </td>
+                        <td className="px-3 py-2 font-mono text-[11px] text-[#159F91]">
+                          {proyMap.get(h.proyecto_id)}
+                        </td>
+                        <td className="px-3 py-2 font-medium text-[#0D1B2A]">
+                          {h.trabajador_nombre}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono">
+                          {formatNum(h.horas_normales)}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono text-[#0F7E73]">
+                          {exp > 0 ? `${formatNum(pct)}%` : "—"}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono text-[#D99A55]">
+                          {formatNum(h.horas_extras)}
+                        </td>
+                        <td className="px-3 py-2 text-slate-600">
+                          {h.actividad || "—"}
+                        </td>
+                        <td className="px-4 py-2 text-right">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7"
+                            onClick={() => handleDeleteHh(h.id)}
+                          >
+                            <Trash2 className="h-3.5 w-3.5 text-red-500" />
+                          </Button>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             )}
@@ -1228,28 +1443,28 @@ export function HhDiariasView({
       )}
 
       {/* ================================================================= */}
-      {/* SUB-VISTA 3: NÓMINA DE TRABAJADORES                               */}
+      {/* SUB-VISTA 3: EQUIPO / NÓMINA                                      */}
       {/* ================================================================= */}
       {subTab === "trabajadores" && (
         <Card className="border-slate-200/90 overflow-hidden">
           <CardHeader className="py-3">
             <CardTitle className="text-sm font-semibold text-[#0D1B2A]">
-              Nómina de Trabajadores de Planta ({data.trabajadores.length})
+              Nómina del Equipo ({data.trabajadores.length})
             </CardTitle>
           </CardHeader>
           <CardContent className="p-0 overflow-x-auto">
             {data.trabajadores.length === 0 ? (
               <p className="py-10 text-center text-xs text-slate-400">
-                No hay trabajadores registrados aún. Usa el botón &quot;Nuevo trabajador&quot;.
+                No hay integrantes registrados aún. Usa el botón &quot;Nuevo integrante&quot;.
               </p>
             ) : (
               <table className="w-full min-w-[640px] text-left text-xs">
                 <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-600">
                   <tr>
                     <th className="px-4 py-2.5">Nombre</th>
-                    <th className="px-3 py-2.5">RUT</th>
-                    <th className="px-3 py-2.5">Cargo</th>
-                    <th className="px-3 py-2.5">Planta</th>
+                    <th className="px-3 py-2.5">RUT / ID</th>
+                    <th className="px-3 py-2.5">Cargo / Rol</th>
+                    <th className="px-3 py-2.5">Sede / Área</th>
                     <th className="px-3 py-2.5">Estado</th>
                     <th className="px-4 py-2.5 text-right">Acciones</th>
                   </tr>
@@ -1284,7 +1499,7 @@ export function HhDiariasView({
                           variant="ghost"
                           className="h-7 w-7"
                           onClick={() => openEditWorker(w)}
-                          title="Editar trabajador"
+                          title="Editar integrante"
                         >
                           <Edit3 className="h-3.5 w-3.5 text-slate-600" />
                         </Button>
@@ -1318,12 +1533,12 @@ export function HhDiariasView({
             <CardContent>
               <form onSubmit={handleSavePatron} className="space-y-4">
                 <p className="text-xs text-slate-500">
-                  Define las horas normales esperadas para cada día de la
-                  semana. La <strong>Grilla HH</strong> validará cada día contra
-                  este patrón y marcará en ámbar las diferencias.
+                  Define las horas normales esperadas (100% de la jornada) para
+                  cada día de la semana. Se usa tanto para convertir los
+                  ingresos en <strong>%</strong> a <strong>HH</strong> como para
+                  validar la grilla.
                 </p>
 
-                {/* Presets rápidos Chile */}
                 <div className="flex flex-wrap gap-1.5">
                   <Button
                     type="button"
@@ -1384,7 +1599,6 @@ export function HhDiariasView({
                   </Button>
                 </div>
 
-                {/* 7 días editables */}
                 <div className="space-y-2">
                   {(
                     [
@@ -1528,7 +1742,7 @@ export function HhDiariasView({
         </div>
       )}
 
-      {/* Dialog Registro Manual HH */}
+      {/* Dialog Registro Manual HH (con modo % o Horas) */}
       <Dialog open={hhOpen} onOpenChange={setHhOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader>
@@ -1572,8 +1786,9 @@ export function HhDiariasView({
                 </select>
               </div>
             </div>
+
             <div className="space-y-1">
-              <Label>Trabajador *</Label>
+              <Label>Integrante *</Label>
               <Input
                 required
                 list="frp-workers-datalist"
@@ -1595,26 +1810,76 @@ export function HhDiariasView({
                 ))}
               </datalist>
             </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1">
-                <Label>Horas normales *</Label>
-                <Input
-                  type="number"
-                  min={0}
-                  max={24}
-                  step="0.5"
-                  required
-                  value={hhForm.horas_normales}
-                  onChange={(e) =>
-                    setHhForm((prev) => ({
-                      ...prev,
-                      horas_normales: Number(e.target.value) || 0,
-                    }))
-                  }
-                />
+
+            <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
+              <span className="font-medium text-slate-700">
+                Ingresar dedicación en:
+              </span>
+              <div className="inline-flex rounded-md border border-slate-200 bg-white p-0.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setModalMode("porcentaje")}
+                  className={`rounded px-2 py-0.5 font-semibold ${
+                    modalMode === "porcentaje"
+                      ? "bg-[#0D1B2A] text-white"
+                      : "text-slate-600"
+                  }`}
+                >
+                  Porcentaje (%)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setModalMode("horas")}
+                  className={`rounded px-2 py-0.5 font-semibold ${
+                    modalMode === "horas"
+                      ? "bg-[#0D1B2A] text-white"
+                      : "text-slate-600"
+                  }`}
+                >
+                  Horas (HH)
+                </button>
               </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              {modalMode === "porcentaje" ? (
+                <div className="space-y-1">
+                  <Label>% de la jornada *</Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    max={200}
+                    step="5"
+                    required
+                    value={modalPct}
+                    onChange={(e) => setModalPct(Number(e.target.value) || 0)}
+                  />
+                  <p className="text-[11px] text-[#0F7E73]">
+                    = {formatNum((modalPct / 100) * patronForIsoDate(hhForm.fecha))}{" "}
+                    HH (patrón del día: {formatNum(patronForIsoDate(hhForm.fecha))}h)
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-1">
+                  <Label>Horas normales *</Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    max={24}
+                    step="0.5"
+                    required
+                    value={hhForm.horas_normales}
+                    onChange={(e) =>
+                      setHhForm((prev) => ({
+                        ...prev,
+                        horas_normales: Number(e.target.value) || 0,
+                      }))
+                    }
+                  />
+                </div>
+              )}
               <div className="space-y-1">
-                <Label>Horas extras</Label>
+                <Label>Horas extras (HH)</Label>
                 <Input
                   type="number"
                   min={0}
@@ -1630,6 +1895,7 @@ export function HhDiariasView({
                 />
               </div>
             </div>
+
             <div className="space-y-1">
               <Label>Actividad</Label>
               <Input
@@ -1656,12 +1922,12 @@ export function HhDiariasView({
         </DialogContent>
       </Dialog>
 
-      {/* Dialog Crear / Editar Trabajador */}
+      {/* Dialog Crear / Editar Integrante */}
       <Dialog open={workerOpen} onOpenChange={setWorkerOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>
-              {editingWorker ? "Editar trabajador" : "Nuevo trabajador"}
+              {editingWorker ? "Editar integrante" : "Nuevo integrante del equipo"}
             </DialogTitle>
           </DialogHeader>
           <form onSubmit={handleSaveWorker} className="space-y-3.5">
@@ -1677,7 +1943,7 @@ export function HhDiariasView({
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1">
-                <Label>RUT</Label>
+                <Label>RUT / ID</Label>
                 <Input
                   placeholder="12.345.678-9"
                   value={workerForm.rut}
@@ -1687,8 +1953,9 @@ export function HhDiariasView({
                 />
               </div>
               <div className="space-y-1">
-                <Label>Cargo</Label>
+                <Label>Cargo / Especialidad</Label>
                 <Input
+                  placeholder="Ej. Ingeniero, Técnico, Consultor"
                   value={workerForm.cargo}
                   onChange={(e) =>
                     setWorkerForm((prev) => ({ ...prev, cargo: e.target.value }))
@@ -1698,8 +1965,9 @@ export function HhDiariasView({
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1">
-                <Label>Planta</Label>
+                <Label>Sede / Área</Label>
                 <Input
+                  placeholder="Ej. Sede Principal, Obra Norte"
                   value={workerForm.planta}
                   onChange={(e) =>
                     setWorkerForm((prev) => ({
@@ -1722,7 +1990,7 @@ export function HhDiariasView({
                         }))
                       }
                     />
-                    Trabajador activo
+                    Integrante activo
                   </label>
                 </div>
               )}
@@ -1737,7 +2005,7 @@ export function HhDiariasView({
               </Button>
               <Button type="submit" disabled={saving}>
                 {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-                {editingWorker ? "Guardar cambios" : "Agregar trabajador"}
+                {editingWorker ? "Guardar cambios" : "Agregar integrante"}
               </Button>
             </DialogFooter>
           </form>

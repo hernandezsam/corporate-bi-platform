@@ -21,7 +21,7 @@ import {
   YAxis,
 } from "recharts";
 import type { FrpBootstrapData } from "@/types/frp";
-import { FRP_CATEGORIA_LABELS, FRP_ETAPA_LABELS } from "@/types/frp";
+import { FRP_ETAPA_LABELS } from "@/types/frp";
 import { computeFrpBalance, formatNum } from "../frp-client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -159,7 +159,7 @@ export function DashboardView({
           }`}
         >
           <Package className="h-3.5 w-3.5" />
-          Consumos y Materia Prima
+          Materiales e Insumos
         </button>
       </div>
 
@@ -507,7 +507,7 @@ export function DashboardView({
                       </td>
                       <td className="px-3 py-2">
                         <Badge variant="outline" className="text-[10px]">
-                          {FRP_CATEGORIA_LABELS[row.categoria]}
+                          {row.rubro}
                         </Badge>
                       </td>
                       <td className="px-3 py-2 text-right font-mono">

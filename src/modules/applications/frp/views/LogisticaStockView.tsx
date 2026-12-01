@@ -10,12 +10,10 @@ import {
 } from "lucide-react";
 import type {
   FrpBootstrapData,
-  FrpCategoriaInsumo,
   FrpEstadoMovimiento,
   FrpTipoMovimiento,
 } from "@/types/frp";
 import {
-  FRP_CATEGORIA_LABELS,
   FRP_ETAPA_LABELS,
   FRP_TIPO_MOV_LABELS,
 } from "@/types/frp";
@@ -105,15 +103,19 @@ export function LogisticaStockView({
     return Array.from(map.values()).sort((a, b) => b.kilos - a.kilos);
   }, [data.movimientos, data.proyectos]);
 
-  // Contraste por rubro / categoría
+  // Contraste dinámico por rubro / categoría
   const contrasteRubro = useMemo(() => {
-    const cats = Object.keys(FRP_CATEGORIA_LABELS) as FrpCategoriaInsumo[];
-    return cats.map((cat) => {
+    const rubros = Array.from(
+      new Set(data.insumos.map((i) => i.rubro || "Materiales"))
+    ).sort();
+    return rubros.map((rubro) => {
       const catInsumoIds = new Set(
-        data.insumos.filter((i) => i.categoria === cat).map((i) => i.id)
+        data.insumos
+          .filter((i) => (i.rubro || "Materiales") === rubro)
+          .map((i) => i.id)
       );
       const presupuestado = balance
-        .filter((b) => b.categoria === cat)
+        .filter((b) => b.rubro === rubro)
         .reduce((s, b) => s + b.presupuestado, 0);
       const ingresado = data.movimientos
         .filter(
@@ -132,12 +134,12 @@ export function LogisticaStockView({
         )
         .reduce((s, m) => s + Math.abs(m.cantidad), 0);
       const stockActual = data.insumos
-        .filter((i) => i.categoria === cat)
+        .filter((i) => (i.rubro || "Materiales") === rubro)
         .reduce((s, i) => s + i.stock_actual, 0);
 
       return {
-        categoria: cat,
-        label: FRP_CATEGORIA_LABELS[cat],
+        categoria: rubro,
+        label: rubro,
         insumosCount: catInsumoIds.size,
         presupuestado,
         ingresado,
@@ -238,13 +240,14 @@ export function LogisticaStockView({
     }
   }
 
-  const resinasBalance = balance.filter(
-    (b) => b.categoria === "RESINAS" || b.categoria === "PEROXIDOS"
+  const criticosBalance = balance.filter(
+    (b) =>
+      (b.stock_minimo > 0 && b.stock_actual <= b.stock_minimo) ||
+      b.presupuestado > b.stock_actual
   );
 
   return (
     <div className="space-y-4">
-      {/* Sub-vistas fieles a LogisticaV2 + Stock */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-white p-4">
         <div className="flex flex-wrap items-center gap-1.5">
           {(
@@ -252,7 +255,10 @@ export function LogisticaStockView({
               { id: "panel", label: "Panel Logística" },
               { id: "stock", label: "Stock e Ingresos" },
               { id: "consumos", label: "Consumos por Proyecto" },
-              { id: "resinas", label: "Resinas y Peróxidos" },
+              {
+                id: "resinas",
+                label: `Cobertura / Críticos (${criticosBalance.length})`,
+              },
               { id: "contraste", label: "Contraste por Rubro" },
             ] as const
           ).map((t) => (
@@ -484,7 +490,7 @@ export function LogisticaStockView({
                   >
                     <div className="flex items-start justify-between gap-1">
                       <span className="text-[10px] font-semibold uppercase text-slate-400">
-                        {FRP_CATEGORIA_LABELS[ins.categoria]}
+                        {ins.rubro}
                       </span>
                       {isLow && (
                         <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />
@@ -563,62 +569,68 @@ export function LogisticaStockView({
         </Card>
       )}
 
-      {/* SUB-VISTA 4: RESINAS Y PERÓXIDOS */}
+      {/* SUB-VISTA 4: COBERTURA E INSUMOS CRÍTICOS */}
       {subTab === "resinas" && (
         <Card className="border-slate-200/90 overflow-hidden">
           <CardHeader className="pb-2">
             <CardTitle className="text-sm font-semibold text-[#0D1B2A]">
-              Control Dedicado de Resinas y Peróxidos
+              Control de Cobertura e Insumos Críticos (Bajo Mínimo o Déficit)
             </CardTitle>
           </CardHeader>
           <CardContent className="p-0 overflow-x-auto">
-            <table className="w-full min-w-[680px] text-left text-xs">
-              <thead className="border-b bg-slate-50 text-[11px] font-semibold text-slate-600">
-                <tr>
-                  <th className="px-4 py-2.5">Resina / Peróxido</th>
-                  <th className="px-3 py-2.5">Tipo</th>
-                  <th className="px-3 py-2.5 text-right">Stock Actual</th>
-                  <th className="px-3 py-2.5 text-right">Stock Mínimo</th>
-                  <th className="px-3 py-2.5 text-right">Comprometido (Presup.)</th>
-                  <th className="px-4 py-2.5 text-right">Cobertura</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {resinasBalance.map((r) => {
-                  const deficit = Math.max(0, r.presupuestado - r.stock_actual);
-                  return (
-                    <tr key={r.insumo_id} className="hover:bg-slate-50/70">
-                      <td className="px-4 py-2 font-semibold text-[#0D1B2A]">
-                        {r.descripcion}
-                      </td>
-                      <td className="px-3 py-2">
-                        <Badge variant="outline" className="text-[10px]">
-                          {FRP_CATEGORIA_LABELS[r.categoria]}
-                        </Badge>
-                      </td>
-                      <td className="px-3 py-2 text-right font-mono font-bold">
-                        {formatNum(r.stock_actual)} {r.unidad}
-                      </td>
-                      <td className="px-3 py-2 text-right font-mono text-slate-500">
-                        {formatNum(r.stock_minimo)}
-                      </td>
-                      <td className="px-3 py-2 text-right font-mono text-[#0F7E73]">
-                        {formatNum(r.presupuestado)} {r.unidad}
-                      </td>
-                      <td className="px-4 py-2 text-right font-mono font-bold">
-                        {deficit > 0 ? (
-                          <span className="text-red-600">
-                            Faltan {formatNum(deficit)} {r.unidad}
-                          </span>
-                        ) : (
-                          <span className="text-emerald-700">Cubierto</span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+            {criticosBalance.length === 0 ? (
+              <p className="py-10 text-center text-xs text-emerald-700">
+                Todos los materiales e insumos están cubiertos sobre su stock mínimo y presupuesto.
+              </p>
+            ) : (
+              <table className="w-full min-w-[680px] text-left text-xs">
+                <thead className="border-b bg-slate-50 text-[11px] font-semibold text-slate-600">
+                  <tr>
+                    <th className="px-4 py-2.5">Material / Insumo</th>
+                    <th className="px-3 py-2.5">Rubro</th>
+                    <th className="px-3 py-2.5 text-right">Stock Actual</th>
+                    <th className="px-3 py-2.5 text-right">Stock Mínimo</th>
+                    <th className="px-3 py-2.5 text-right">Comprometido (Presup.)</th>
+                    <th className="px-4 py-2.5 text-right">Estado / Déficit</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {criticosBalance.map((r) => {
+                    const deficit = Math.max(0, r.presupuestado - r.stock_actual);
+                    return (
+                      <tr key={r.insumo_id} className="hover:bg-slate-50/70">
+                        <td className="px-4 py-2 font-semibold text-[#0D1B2A]">
+                          {r.descripcion}
+                        </td>
+                        <td className="px-3 py-2">
+                          <Badge variant="outline" className="text-[10px]">
+                            {r.rubro}
+                          </Badge>
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono font-bold">
+                          {formatNum(r.stock_actual)} {r.unidad}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono text-slate-500">
+                          {formatNum(r.stock_minimo)}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono text-[#0F7E73]">
+                          {formatNum(r.presupuestado)} {r.unidad}
+                        </td>
+                        <td className="px-4 py-2 text-right font-mono font-bold">
+                          {deficit > 0 ? (
+                            <span className="text-red-600">
+                              Faltan {formatNum(deficit)} {r.unidad}
+                            </span>
+                          ) : (
+                            <span className="text-amber-600">Bajo mínimo</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
           </CardContent>
         </Card>
       )}

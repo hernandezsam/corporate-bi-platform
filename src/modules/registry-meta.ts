@@ -18,13 +18,13 @@ export const REGISTERED_APPS_META: RegisteredAppMeta[] = [
   },
   {
     key: "sg-frp",
-    label: "Control de Proyectos y Planta (FRP)",
+    label: "Gestión de Proyectos y Operaciones",
     description:
-      "Gestión operativa integral de proyectos FRP: portafolio, cronograma Gantt (con importación MS Project XML), materia prima y balance semanal, requisiciones OC, logística/stock, HH diarias y exportación Excel/PDF.",
+      "Plataforma integral multi-industria: portafolio y ficha 360°, cronograma Gantt (con importación MS Project XML), materiales/insumos y balance semanal, requisiciones OC, logística/stock, grilla HH (horas o %) y exportación Excel/PDF.",
     moduleType: "APP",
     defaultIcon: "Layers",
     defaultCategory: "Operaciones y Proyectos",
-    version: "1.0.0",
+    version: "1.1.0",
   },
   {
     key: "margin-simulator",

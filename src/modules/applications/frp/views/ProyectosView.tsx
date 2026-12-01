@@ -21,7 +21,11 @@ import type {
   FrpProyecto,
   FrpTipoProyecto,
 } from "@/types/frp";
-import { FRP_ESTADO_REQ_LABELS, FRP_ETAPA_LABELS } from "@/types/frp";
+import {
+  FRP_ESTADO_REQ_LABELS,
+  FRP_ETAPA_LABELS,
+  FRP_TIPO_PROYECTO_LABELS,
+} from "@/types/frp";
 import { computeFrpBalance, formatNum, frpFetch } from "../frp-client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -58,8 +62,8 @@ const EMPTY_FORM = {
   codigo: "",
   nombre: "",
   cliente: "",
-  planta: "Planta Principal",
-  tipo: "Obra" as FrpTipoProyecto,
+  planta: "Sede Principal",
+  tipo: "Servicio" as FrpTipoProyecto,
   etapa: "activado" as FrpEtapaProyecto,
   fecha_inicio: "",
   fecha_fin: "",
@@ -806,7 +810,7 @@ export function ProyectosView({
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>
-              {editing ? `Editar proyecto ${editing.codigo}` : "Nuevo proyecto FRP"}
+              {editing ? `Editar proyecto ${editing.codigo}` : "Nuevo proyecto"}
             </DialogTitle>
           </DialogHeader>
           <form onSubmit={handleSubmit} className="space-y-3.5">
@@ -815,7 +819,7 @@ export function ProyectosView({
                 <Label>Código *</Label>
                 <Input
                   required
-                  placeholder="Ej. EC-F-26177"
+                  placeholder="Ej. PRY-2026-01"
                   value={form.codigo}
                   onChange={(e) =>
                     setForm((prev) => ({ ...prev, codigo: e.target.value }))
@@ -825,7 +829,7 @@ export function ProyectosView({
               <div className="space-y-1">
                 <Label>Cliente</Label>
                 <Input
-                  placeholder="Ej. SACYR / Minera..."
+                  placeholder="Nombre del cliente o área interna"
                   value={form.cliente}
                   onChange={(e) =>
                     setForm((prev) => ({ ...prev, cliente: e.target.value }))
@@ -838,7 +842,7 @@ export function ProyectosView({
               <Label>Nombre del proyecto *</Label>
               <Input
                 required
-                placeholder="Ej. Cubiertas FRP y Tubería DN800"
+                placeholder="Ej. Implementación / Obra / Servicio..."
                 value={form.nombre}
                 onChange={(e) =>
                   setForm((prev) => ({ ...prev, nombre: e.target.value }))
@@ -848,7 +852,7 @@ export function ProyectosView({
 
             <div className="grid gap-3 sm:grid-cols-3">
               <div className="space-y-1">
-                <Label>Planta</Label>
+                <Label>Sede / Área</Label>
                 <Input
                   value={form.planta}
                   onChange={(e) =>
@@ -857,7 +861,7 @@ export function ProyectosView({
                 />
               </div>
               <div className="space-y-1">
-                <Label>Tipo</Label>
+                <Label>Modalidad</Label>
                 <select
                   value={form.tipo}
                   onChange={(e) =>
@@ -868,9 +872,16 @@ export function ProyectosView({
                   }
                   className="flex h-10 w-full rounded-md border border-slate-200 bg-white px-2.5 text-sm"
                 >
-                  <option value="Obra">Obra</option>
-                  <option value="Planta">Planta</option>
-                  <option value="Servicio">Servicio</option>
+                  {(
+                    Object.entries(FRP_TIPO_PROYECTO_LABELS) as [
+                      FrpTipoProyecto,
+                      string,
+                    ][]
+                  ).map(([k, label]) => (
+                    <option key={k} value={k}>
+                      {label}
+                    </option>
+                  ))}
                 </select>
               </div>
               <div className="space-y-1">
