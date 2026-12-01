@@ -52,6 +52,9 @@ export function RequisicionesView({
   onRefresh,
   onNotify,
 }: RequisicionesViewProps) {
+  const [subTab, setSubTab] = useState<"ordenes" | "consolidado">("ordenes");
+  const [estadoFilter, setEstadoFilter] = useState("ALL");
+
   const effectiveProjectId =
     selectedProyectoId !== "ALL"
       ? selectedProyectoId
@@ -59,11 +62,45 @@ export function RequisicionesView({
 
   const requisiciones = useMemo(
     () =>
-      selectedProyectoId === "ALL"
-        ? data.requisiciones
-        : data.requisiciones.filter((r) => r.proyecto_id === selectedProyectoId),
-    [data.requisiciones, selectedProyectoId]
+      data.requisiciones.filter((r) => {
+        const matchP =
+          selectedProyectoId === "ALL" || r.proyecto_id === selectedProyectoId;
+        const matchE = estadoFilter === "ALL" || r.estado === estadoFilter;
+        return matchP && matchE;
+      }),
+    [data.requisiciones, selectedProyectoId, estadoFilter]
   );
+
+  const consolidatedItems = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        descripcion: string;
+        unidad: string;
+        solicitado: number;
+        recibido: number;
+        ordenes: number;
+      }
+    >();
+    for (const r of requisiciones) {
+      if (r.estado === "anulada") continue;
+      for (const it of r.items) {
+        const key = `${it.descripcion}||${it.unidad}`;
+        const cur = map.get(key) ?? {
+          descripcion: it.descripcion,
+          unidad: it.unidad,
+          solicitado: 0,
+          recibido: 0,
+          ordenes: 0,
+        };
+        cur.solicitado += it.cantidad;
+        cur.recibido += it.cantidad_recibida;
+        cur.ordenes += 1;
+        map.set(key, cur);
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => b.solicitado - a.solicitado);
+  }, [requisiciones]);
 
   const proyMap = new Map(data.proyectos.map((p) => [p.id, p.codigo]));
 
@@ -167,7 +204,7 @@ export function RequisicionesView({
       onNotify(
         "success",
         addStock
-          ? `OC ${req.folio} marcada como recibida e ingresada al stock.`
+          ? `OC ${req.folio} recibida e ingresada al stock.`
           : `OC ${req.folio} marcada como recibida.`
       );
       await onRefresh();
@@ -198,10 +235,46 @@ export function RequisicionesView({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-white p-4">
-        <div className="text-xs text-slate-600">
-          <strong className="text-[#0D1B2A]">{requisiciones.length}</strong>{" "}
-          requisiciones / órdenes de compra registradas
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setSubTab("ordenes")}
+              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                subTab === "ordenes"
+                  ? "bg-[#0D1B2A] text-white"
+                  : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+              }`}
+            >
+              Órdenes / Requisiciones ({requisiciones.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab("consolidado")}
+              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                subTab === "consolidado"
+                  ? "bg-[#0D1B2A] text-white"
+                  : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+              }`}
+            >
+              Consolidado de Ítems ({consolidatedItems.length})
+            </button>
+          </div>
+
+          <select
+            value={estadoFilter}
+            onChange={(e) => setEstadoFilter(e.target.value)}
+            className="h-8 rounded-md border border-slate-200 bg-white px-2.5 text-xs text-slate-700"
+          >
+            <option value="ALL">Todos los estados</option>
+            {Object.entries(FRP_ESTADO_REQ_LABELS).map(([k, label]) => (
+              <option key={k} value={k}>
+                {label}
+              </option>
+            ))}
+          </select>
         </div>
+
         <Button
           type="button"
           size="sm"
@@ -214,10 +287,65 @@ export function RequisicionesView({
         </Button>
       </div>
 
-      {requisiciones.length === 0 ? (
+      {subTab === "consolidado" ? (
+        <Card className="border-slate-200/90 overflow-hidden">
+          <CardContent className="p-0 overflow-x-auto">
+            {consolidatedItems.length === 0 ? (
+              <p className="py-10 text-center text-xs text-slate-400">
+                Sin ítems en requisiciones activas.
+              </p>
+            ) : (
+              <table className="w-full min-w-[640px] text-left text-xs">
+                <thead className="border-b bg-slate-50 text-[11px] font-semibold text-slate-600">
+                  <tr>
+                    <th className="px-4 py-2.5">Insumo / Ítem</th>
+                    <th className="px-3 py-2.5 text-center">Líneas OC</th>
+                    <th className="px-3 py-2.5 text-right">Total Solicitado</th>
+                    <th className="px-3 py-2.5 text-right">Total Recibido</th>
+                    <th className="px-4 py-2.5 text-right">Pendiente</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {consolidatedItems.map((row) => {
+                    const pend = Math.max(0, row.solicitado - row.recibido);
+                    return (
+                      <tr
+                        key={`${row.descripcion}-${row.unidad}`}
+                        className="hover:bg-slate-50/70"
+                      >
+                        <td className="px-4 py-2 font-medium text-[#0D1B2A]">
+                          {row.descripcion}
+                        </td>
+                        <td className="px-3 py-2 text-center font-mono text-slate-500">
+                          {row.ordenes}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono font-semibold">
+                          {formatNum(row.solicitado)} {row.unidad}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono text-emerald-700">
+                          {formatNum(row.recibido)} {row.unidad}
+                        </td>
+                        <td className="px-4 py-2 text-right font-mono font-bold">
+                          <span
+                            className={
+                              pend > 0 ? "text-amber-600" : "text-emerald-600"
+                            }
+                          >
+                            {formatNum(pend)} {row.unidad}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+          </CardContent>
+        </Card>
+      ) : requisiciones.length === 0 ? (
         <Card className="border-dashed">
           <CardContent className="py-12 text-center text-sm text-slate-500">
-            No hay requisiciones emitidas aún. Crea una requisición multi-ítem para gestionar abastecimiento de materia prima.
+            No hay requisiciones emitidas con estos filtros.
           </CardContent>
         </Card>
       ) : (
@@ -424,7 +552,7 @@ export function RequisicionesView({
                       }}
                       className="h-9 rounded border border-slate-200 bg-white px-2 text-xs sm:col-span-5"
                     >
-                      <option value="">Ítem libre (sin catálogo)</option>
+                      <option value="">Ítem libre</option>
                       {data.insumos.map((i) => (
                         <option key={i.id} value={i.id}>
                           {i.descripcion}

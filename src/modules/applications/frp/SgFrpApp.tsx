@@ -5,6 +5,7 @@ import {
   AlertCircle,
   CheckCircle2,
   Clock,
+  FileBarChart,
   FileSpreadsheet,
   FolderKanban,
   GanttChart,
@@ -27,6 +28,7 @@ import { MateriaPrimaView } from "./views/MateriaPrimaView";
 import { RequisicionesView } from "./views/RequisicionesView";
 import { LogisticaStockView } from "./views/LogisticaStockView";
 import { HhDiariasView } from "./views/HhDiariasView";
+import { ReportesView } from "./views/ReportesView";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/alert";
 
@@ -37,7 +39,8 @@ type FrpTab =
   | "materia-prima"
   | "requisiciones"
   | "logistica"
-  | "hh";
+  | "hh"
+  | "informes";
 
 const NAV_ITEMS: { id: FrpTab; label: string; icon: typeof LayoutDashboard }[] = [
   { id: "dashboard", label: "Dashboard Ejecutivo", icon: LayoutDashboard },
@@ -47,6 +50,7 @@ const NAV_ITEMS: { id: FrpTab; label: string; icon: typeof LayoutDashboard }[] =
   { id: "requisiciones", label: "Requisiciones (OC)", icon: ShoppingCart },
   { id: "logistica", label: "Logística y Stock", icon: Truck },
   { id: "hh", label: "HH Diarias", icon: Clock },
+  { id: "informes", label: "Informes y Exportación", icon: FileBarChart },
 ];
 
 export default function SgFrpApp({ module }: RegisteredModuleProps) {
@@ -311,7 +315,7 @@ export default function SgFrpApp({ module }: RegisteredModuleProps) {
         {activeTab === "proyectos" && (
           <ProyectosView
             moduleId={module.id}
-            proyectos={data.proyectos}
+            data={data}
             onRefresh={() => loadData(true)}
             onOpenProjectTab={handleNavigate}
             onNotify={notify}
@@ -367,6 +371,15 @@ export default function SgFrpApp({ module }: RegisteredModuleProps) {
             selectedProyectoId={selectedProyectoId}
             onRefresh={() => loadData(true)}
             onNotify={notify}
+          />
+        )}
+
+        {activeTab === "informes" && (
+          <ReportesView
+            data={data}
+            selectedProyectoId={selectedProyectoId}
+            exportingExcel={exporting}
+            onExportExcel={handleExportExcel}
           />
         )}
       </main>

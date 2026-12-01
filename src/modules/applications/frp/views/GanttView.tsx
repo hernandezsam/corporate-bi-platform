@@ -1,18 +1,14 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
-import {
-  FileUp,
-  Loader2,
-  Plus,
-  Trash2,
-} from "lucide-react";
+import { FileUp, GanttChart, Layers, Loader2, Plus, Trash2 } from "lucide-react";
 import type {
   FrpComponente,
   FrpEstadoComponente,
   FrpProyecto,
   FrpTipoHito,
 } from "@/types/frp";
+import { FRP_ETAPA_LABELS } from "@/types/frp";
 import { frpFetch } from "../frp-client";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -67,6 +63,11 @@ export function GanttView({
   onRefresh,
   onNotify,
 }: GanttViewProps) {
+  const [subTab, setSubTab] = useState<"general" | "detalle">(
+    selectedProyectoId === "ALL" ? "general" : "detalle"
+  );
+  const [escala, setEscala] = useState<"dia" | "semana" | "mes">("semana");
+
   const effectiveProjectId =
     selectedProyectoId !== "ALL" ? selectedProyectoId : proyectos[0]?.id ?? "";
 
@@ -78,14 +79,23 @@ export function GanttView({
     [componentes, selectedProyectoId]
   );
 
-  // Rango temporal del Gantt
+  // Rango temporal unificado para General o Detalle
   const timeline = useMemo(() => {
     const times: number[] = [];
-    for (const c of scopedComps) {
-      const s = toTime(c.fecha_inicio);
-      const e = toTime(c.fecha_fin);
-      if (s !== null) times.push(s);
-      if (e !== null) times.push(e);
+    if (subTab === "general") {
+      for (const p of proyectos) {
+        const s = toTime(p.fecha_inicio);
+        const e = toTime(p.fecha_fin);
+        if (s !== null) times.push(s);
+        if (e !== null) times.push(e);
+      }
+    } else {
+      for (const c of scopedComps) {
+        const s = toTime(c.fecha_inicio);
+        const e = toTime(c.fecha_fin);
+        if (s !== null) times.push(s);
+        if (e !== null) times.push(e);
+      }
     }
     const now = Date.now();
     const min = times.length > 0 ? Math.min(...times) : now;
@@ -95,22 +105,28 @@ export function GanttView({
         : now + 30 * 86400000;
     const span = Math.max(7 * 86400000, max - min);
 
-    const ticks: { label: string; pct: number }[] = [];
-    const tickCount = 6;
+    const tickCount = escala === "dia" ? 10 : escala === "semana" ? 6 : 4;
+    const ticks: { label: string }[] = [];
     for (let i = 0; i <= tickCount; i++) {
       const t = min + (span * i) / tickCount;
       const d = new Date(t);
       ticks.push({
-        label: d.toLocaleDateString("es-CL", {
-          day: "2-digit",
-          month: "short",
-          timeZone: "UTC",
-        }),
-        pct: (i / tickCount) * 100,
+        label:
+          escala === "mes"
+            ? d.toLocaleDateString("es-CL", {
+                month: "short",
+                year: "2-digit",
+                timeZone: "UTC",
+              })
+            : d.toLocaleDateString("es-CL", {
+                day: "2-digit",
+                month: "short",
+                timeZone: "UTC",
+              }),
       });
     }
     return { min, max, span, ticks };
-  }, [scopedComps]);
+  }, [subTab, proyectos, scopedComps, escala]);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -145,7 +161,13 @@ export function GanttView({
         body: JSON.stringify({ ...form, proyecto_id: pid }),
       });
       setCreateOpen(false);
-      setForm((prev) => ({ ...prev, descripcion: "", cantidad: "", porcentaje: 0 }));
+      setForm((prev) => ({
+        ...prev,
+        descripcion: "",
+        cantidad: "",
+        porcentaje: 0,
+      }));
+      setSubTab("detalle");
       onNotify("success", "Tarea agregada al cronograma Gantt.");
       await onRefresh();
     } catch (err) {
@@ -220,6 +242,7 @@ export function GanttView({
       if (selectedProyectoId === "ALL") {
         onSelectProyecto(effectiveProjectId);
       }
+      setSubTab("detalle");
       await onRefresh();
     } catch (err) {
       onNotify(
@@ -233,195 +256,383 @@ export function GanttView({
 
   return (
     <div className="space-y-4">
-      {/* Barra superior */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-white p-4">
-        <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600">
-          <span className="font-semibold text-[#0D1B2A]">
-            {scopedComps.length}{" "}
-            {scopedComps.length === 1 ? "componente" : "componentes"} en cronograma
-          </span>
-          <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-slate-500">
+      {/* Barra superior con sub-vistas General / Detalle + Escala Día/Semana/Mes + XML */}
+      <div className="space-y-3 rounded-xl border border-slate-200/80 bg-white p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setSubTab("general")}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                subTab === "general"
+                  ? "bg-[#0D1B2A] text-white"
+                  : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+              }`}
+            >
+              <Layers className="h-3.5 w-3.5" />
+              Gantt General ({proyectos.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab("detalle")}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                subTab === "detalle"
+                  ? "bg-[#0D1B2A] text-white"
+                  : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+              }`}
+            >
+              <GanttChart className="h-3.5 w-3.5" />
+              Gantt Detalle ({scopedComps.length})
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px]">
+              {(["dia", "semana", "mes"] as const).map((sc) => (
+                <button
+                  key={sc}
+                  type="button"
+                  onClick={() => setEscala(sc)}
+                  className={`rounded-md px-2.5 py-1 font-medium capitalize transition ${
+                    escala === sc
+                      ? "bg-white text-[#0D1B2A] shadow-sm"
+                      : "text-slate-500 hover:text-slate-800"
+                  }`}
+                >
+                  {sc === "dia" ? "Día" : sc === "semana" ? "Semana" : "Mes"}
+                </button>
+              ))}
+            </div>
+
             <input
-              type="checkbox"
-              checked={replaceOnImport}
-              onChange={(e) => setReplaceOnImport(e.target.checked)}
-              className="rounded border-slate-300"
+              ref={fileInputRef}
+              type="file"
+              accept=".xml,text/xml,application/xml"
+              className="hidden"
+              onChange={handleXmlSelected}
             />
-            Reemplazar tareas actuales al importar XML
-          </label>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 text-xs"
+              disabled={importing || proyectos.length === 0}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              {importing ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <FileUp className="h-3.5 w-3.5 text-[#159F91]" />
+              )}
+              Importar MS Project (.xml)
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              className="h-8 bg-[#0D1B2A] text-xs hover:bg-[#159F91]"
+              disabled={proyectos.length === 0}
+              onClick={() => {
+                setForm((prev) => ({ ...prev, proyecto_id: effectiveProjectId }));
+                setCreateOpen(true);
+              }}
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Nueva tarea
+            </Button>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".xml,text/xml,application/xml"
-            className="hidden"
-            onChange={handleXmlSelected}
-          />
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={importing || proyectos.length === 0}
-            onClick={() => fileInputRef.current?.click()}
-          >
-            {importing ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <FileUp className="h-4 w-4 text-[#159F91]" />
-            )}
-            Importar MS Project (.xml)
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            disabled={proyectos.length === 0}
-            className="bg-[#0D1B2A] hover:bg-[#159F91]"
-            onClick={() => {
-              setForm((prev) => ({ ...prev, proyecto_id: effectiveProjectId }));
-              setCreateOpen(true);
-            }}
-          >
-            <Plus className="h-4 w-4" />
-            Nueva tarea
-          </Button>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-[11px] text-slate-500">
+          <span>
+            Modo importación XML:{" "}
+            <label className="ml-1 inline-flex cursor-pointer items-center gap-1">
+              <input
+                type="radio"
+                name="xml-mode"
+                checked={replaceOnImport}
+                onChange={() => setReplaceOnImport(true)}
+              />
+              Reemplazar tareas
+            </label>
+            <label className="ml-3 inline-flex cursor-pointer items-center gap-1">
+              <input
+                type="radio"
+                name="xml-mode"
+                checked={!replaceOnImport}
+                onChange={() => setReplaceOnImport(false)}
+              />
+              Fusionar (agregar)
+            </label>
+          </span>
+          <div className="flex items-center gap-3">
+            <span className="inline-flex items-center gap-1">
+              <span className="h-2.5 w-2.5 rounded-sm bg-slate-400" /> Pendiente
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="h-2.5 w-2.5 rounded-sm bg-[#159F91]" /> En Fabricación
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="h-2.5 w-2.5 rounded-sm bg-red-500" /> Retrasado
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="h-2.5 w-2.5 rounded-sm bg-emerald-600" /> Finalizado
+            </span>
+          </div>
         </div>
       </div>
 
-      {/* Carta Gantt Visual */}
-      <Card className="border-slate-200/90 overflow-hidden">
-        <CardContent className="p-0 overflow-x-auto">
-          {scopedComps.length === 0 ? (
-            <div className="py-14 text-center text-sm text-slate-500">
-              No hay tareas en el cronograma. Agrega una tarea manual o importa un cronograma exportado desde MS Project (<strong>Guardar como → XML</strong>).
-            </div>
-          ) : (
-            <div className="min-w-[820px]">
-              {/* Cabecera de escala temporal */}
-              <div className="grid grid-cols-12 border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-[11px] font-semibold text-slate-500">
-                <div className="col-span-4">Componente / Tarea</div>
-                <div className="col-span-2 text-center">Estado · Avance</div>
-                <div className="col-span-5 relative">
-                  <div className="flex justify-between">
-                    {timeline.ticks.map((tk, idx) => (
-                      <span key={idx} className="text-[10px] font-mono">
-                        {tk.label}
-                      </span>
-                    ))}
+      {/* ================================================================= */}
+      {/* SUB-VISTA 1: GANTT GENERAL (MULTI-PROYECTO)                       */}
+      {/* ================================================================= */}
+      {subTab === "general" && (
+        <Card className="border-slate-200/90 overflow-hidden">
+          <CardContent className="p-0 overflow-x-auto">
+            {proyectos.length === 0 ? (
+              <div className="py-14 text-center text-sm text-slate-500">
+                Crea proyectos con fechas de inicio y término para visualizar el Gantt General de planta.
+              </div>
+            ) : (
+              <div className="min-w-[820px]">
+                <div className="grid grid-cols-12 border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-[11px] font-semibold text-slate-500">
+                  <div className="col-span-4">Proyecto / Cliente</div>
+                  <div className="col-span-2 text-center">Etapa · Avance</div>
+                  <div className="col-span-6">
+                    <div className="flex justify-between">
+                      {timeline.ticks.map((tk, idx) => (
+                        <span key={idx} className="font-mono text-[10px]">
+                          {tk.label}
+                        </span>
+                      ))}
+                    </div>
                   </div>
                 </div>
-                <div className="col-span-1 text-right">Acción</div>
-              </div>
 
-              {/* Filas del Gantt */}
-              <div className="divide-y divide-slate-100">
-                {scopedComps.map((c) => {
-                  const s = toTime(c.fecha_inicio);
-                  const e = toTime(c.fecha_fin);
-                  let leftPct = 0;
-                  let widthPct = 10;
-                  if (s !== null) {
-                    leftPct = Math.max(
-                      0,
-                      Math.min(95, ((s - timeline.min) / timeline.span) * 100)
+                <div className="divide-y divide-slate-100">
+                  {proyectos.map((p) => {
+                    const s = toTime(p.fecha_inicio);
+                    const e = toTime(p.fecha_fin);
+                    let leftPct = 0;
+                    let widthPct = 10;
+                    if (s !== null) {
+                      leftPct = Math.max(
+                        0,
+                        Math.min(95, ((s - timeline.min) / timeline.span) * 100)
+                      );
+                      const endTime = e !== null && e > s ? e : s + 7 * 86400000;
+                      widthPct = Math.max(
+                        4,
+                        Math.min(
+                          100 - leftPct,
+                          ((endTime - s) / timeline.span) * 100
+                        )
+                      );
+                    }
+                    const hasDelay = componentes.some(
+                      (c) => c.proyecto_id === p.id && c.estado === "Retrasado"
                     );
-                    const endTime = e !== null && e > s ? e : s + 3 * 86400000;
-                    widthPct = Math.max(
-                      3,
-                      Math.min(
-                        100 - leftPct,
-                        ((endTime - s) / timeline.span) * 100
-                      )
-                    );
-                  }
+                    const barColor =
+                      p.etapa === "cerrado"
+                        ? "bg-emerald-600"
+                        : hasDelay
+                          ? "bg-red-500"
+                          : "bg-[#0D1B2A]";
 
-                  return (
-                    <div
-                      key={c.id}
-                      className="grid grid-cols-12 items-center px-4 py-2.5 text-xs hover:bg-slate-50/70"
-                    >
-                      <div className="col-span-4 pr-3 min-w-0">
-                        <p className="truncate font-medium text-[#0D1B2A]">
-                          {selectedProyectoId === "ALL" && (
-                            <span className="mr-1.5 font-mono text-[10px] text-[#159F91]">
-                              [{proyMap.get(c.proyecto_id)}]
-                            </span>
-                          )}
-                          {c.descripcion}
-                        </p>
-                        <p className="text-[10px] text-slate-400">
-                          {c.fecha_inicio || "S/F"} → {c.fecha_fin || "S/F"}
-                          {c.cantidad ? ` · ${c.cantidad}` : ""}
-                          {c.hh_estimadas > 0 ? ` · ${c.hh_estimadas} HH` : ""}
-                        </p>
-                      </div>
-
-                      <div className="col-span-2 flex items-center justify-center gap-1.5">
-                        <Badge
-                          variant="outline"
-                          className={`text-[10px] ${ESTADO_BADGE[c.estado]}`}
-                        >
-                          {c.estado}
-                        </Badge>
-                        <select
-                          aria-label={`Avance de ${c.descripcion}`}
-                          value={Math.round(c.porcentaje / 10) * 10}
-                          onChange={(ev) =>
-                            handleQuickProgress(c, Number(ev.target.value))
-                          }
-                          className="h-6 rounded border border-slate-200 bg-white px-1 text-[10px] font-semibold text-slate-700"
-                        >
-                          {[0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100].map(
-                            (v) => (
-                              <option key={v} value={v}>
-                                {v}%
-                              </option>
-                            )
-                          )}
-                        </select>
-                      </div>
-
-                      <div className="col-span-5 px-2">
-                        <div className="relative h-5 w-full rounded bg-slate-100">
-                          {s !== null && (
-                            <div
-                              title={`${c.descripcion}: ${c.fecha_inicio} → ${c.fecha_fin} (${c.porcentaje}%)`}
-                              className={`absolute top-0.5 bottom-0.5 rounded ${ESTADO_BAR_COLOR[c.estado]} opacity-90 transition-all`}
-                              style={{
-                                left: `${leftPct}%`,
-                                width: `${widthPct}%`,
-                              }}
-                            >
+                    return (
+                      <div
+                        key={p.id}
+                        onClick={() => {
+                          onSelectProyecto(p.id);
+                          setSubTab("detalle");
+                        }}
+                        className="grid cursor-pointer grid-cols-12 items-center px-4 py-3 text-xs hover:bg-slate-50"
+                      >
+                        <div className="col-span-4 pr-3 min-w-0">
+                          <p className="truncate font-semibold text-[#0D1B2A]">
+                            <span className="font-mono text-[#159F91]">
+                              {p.codigo}
+                            </span>{" "}
+                            — {p.nombre}
+                          </p>
+                          <p className="text-[10px] text-slate-400">
+                            {p.cliente || "Sin cliente"} · {p.fecha_inicio || "S/F"}{" "}
+                            → {p.fecha_fin || "S/F"}
+                          </p>
+                        </div>
+                        <div className="col-span-2 flex items-center justify-center gap-1.5">
+                          <Badge variant="outline" className="text-[10px]">
+                            {FRP_ETAPA_LABELS[p.etapa]}
+                          </Badge>
+                          <span className="font-mono text-[11px] font-bold text-[#0D1B2A]">
+                            {p.avance_pct}%
+                          </span>
+                        </div>
+                        <div className="col-span-6 px-2">
+                          <div className="relative h-6 w-full rounded bg-slate-100">
+                            {s !== null && (
                               <div
-                                className="h-full rounded-l bg-black/20"
-                                style={{ width: `${Math.min(100, c.porcentaje)}%` }}
-                              />
-                            </div>
-                          )}
+                                className={`absolute top-0.5 bottom-0.5 rounded ${barColor}`}
+                                style={{
+                                  left: `${leftPct}%`,
+                                  width: `${widthPct}%`,
+                                }}
+                              >
+                                <div
+                                  className="h-full rounded-l bg-[#159F91]"
+                                  style={{
+                                    width: `${Math.min(100, p.avance_pct)}%`,
+                                  }}
+                                />
+                              </div>
+                            )}
+                          </div>
                         </div>
                       </div>
-
-                      <div className="col-span-1 text-right">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          className="h-7 w-7"
-                          onClick={() => handleDelete(c)}
-                          title="Eliminar tarea"
-                        >
-                          <Trash2 className="h-3.5 w-3.5 text-red-500" />
-                        </Button>
-                      </div>
-                    </div>
-                  );
-                })}
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* ================================================================= */}
+      {/* SUB-VISTA 2: GANTT DETALLE (COMPONENTES / TAREAS)                 */}
+      {/* ================================================================= */}
+      {subTab === "detalle" && (
+        <Card className="border-slate-200/90 overflow-hidden">
+          <CardContent className="p-0 overflow-x-auto">
+            {scopedComps.length === 0 ? (
+              <div className="py-14 text-center text-sm text-slate-500">
+                No hay tareas en el cronograma. Agrega una tarea manual o importa un XML desde MS Project.
+              </div>
+            ) : (
+              <div className="min-w-[820px]">
+                <div className="grid grid-cols-12 border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-[11px] font-semibold text-slate-500">
+                  <div className="col-span-4">Componente / Tarea</div>
+                  <div className="col-span-2 text-center">Estado · Avance</div>
+                  <div className="col-span-5">
+                    <div className="flex justify-between">
+                      {timeline.ticks.map((tk, idx) => (
+                        <span key={idx} className="font-mono text-[10px]">
+                          {tk.label}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="col-span-1 text-right">Acción</div>
+                </div>
+
+                <div className="divide-y divide-slate-100">
+                  {scopedComps.map((c) => {
+                    const s = toTime(c.fecha_inicio);
+                    const e = toTime(c.fecha_fin);
+                    let leftPct = 0;
+                    let widthPct = 10;
+                    if (s !== null) {
+                      leftPct = Math.max(
+                        0,
+                        Math.min(95, ((s - timeline.min) / timeline.span) * 100)
+                      );
+                      const endTime = e !== null && e > s ? e : s + 3 * 86400000;
+                      widthPct = Math.max(
+                        3,
+                        Math.min(
+                          100 - leftPct,
+                          ((endTime - s) / timeline.span) * 100
+                        )
+                      );
+                    }
+
+                    return (
+                      <div
+                        key={c.id}
+                        className="grid grid-cols-12 items-center px-4 py-2.5 text-xs hover:bg-slate-50/70"
+                      >
+                        <div className="col-span-4 pr-3 min-w-0">
+                          <p className="truncate font-medium text-[#0D1B2A]">
+                            {selectedProyectoId === "ALL" && (
+                              <span className="mr-1.5 font-mono text-[10px] text-[#159F91]">
+                                [{proyMap.get(c.proyecto_id)}]
+                              </span>
+                            )}
+                            {c.descripcion}
+                          </p>
+                          <p className="text-[10px] text-slate-400">
+                            {c.fecha_inicio || "S/F"} → {c.fecha_fin || "S/F"}
+                            {c.cantidad ? ` · ${c.cantidad}` : ""}
+                            {c.hh_estimadas > 0 ? ` · ${c.hh_estimadas} HH` : ""}
+                          </p>
+                        </div>
+
+                        <div className="col-span-2 flex items-center justify-center gap-1.5">
+                          <Badge
+                            variant="outline"
+                            className={`text-[10px] ${ESTADO_BADGE[c.estado]}`}
+                          >
+                            {c.estado}
+                          </Badge>
+                          <select
+                            aria-label={`Avance de ${c.descripcion}`}
+                            value={Math.round(c.porcentaje / 10) * 10}
+                            onChange={(ev) =>
+                              handleQuickProgress(c, Number(ev.target.value))
+                            }
+                            className="h-6 rounded border border-slate-200 bg-white px-1 text-[10px] font-semibold text-slate-700"
+                          >
+                            {[0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100].map(
+                              (v) => (
+                                <option key={v} value={v}>
+                                  {v}%
+                                </option>
+                              )
+                            )}
+                          </select>
+                        </div>
+
+                        <div className="col-span-5 px-2">
+                          <div className="relative h-5 w-full rounded bg-slate-100">
+                            {s !== null && (
+                              <div
+                                title={`${c.descripcion}: ${c.fecha_inicio} → ${c.fecha_fin} (${c.porcentaje}%)`}
+                                className={`absolute top-0.5 bottom-0.5 rounded ${ESTADO_BAR_COLOR[c.estado]} opacity-90`}
+                                style={{
+                                  left: `${leftPct}%`,
+                                  width: `${widthPct}%`,
+                                }}
+                              >
+                                <div
+                                  className="h-full rounded-l bg-black/20"
+                                  style={{
+                                    width: `${Math.min(100, c.porcentaje)}%`,
+                                  }}
+                                />
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="col-span-1 text-right">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7"
+                            onClick={() => handleDelete(c)}
+                            title="Eliminar tarea"
+                          >
+                            <Trash2 className="h-3.5 w-3.5 text-red-500" />
+                          </Button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="max-w-lg">
@@ -449,7 +660,6 @@ export function GanttView({
                 ))}
               </select>
             </div>
-
             <div className="space-y-1">
               <Label>Descripción de la tarea *</Label>
               <Input
@@ -461,7 +671,6 @@ export function GanttView({
                 }
               />
             </div>
-
             <div className="grid gap-3 sm:grid-cols-3">
               <div className="space-y-1">
                 <Label className="text-xs">Cantidad / Alcance</Label>
@@ -506,7 +715,6 @@ export function GanttView({
                 />
               </div>
             </div>
-
             <div className="grid gap-3 sm:grid-cols-3">
               <div className="space-y-1">
                 <Label className="text-xs">Fecha inicio</Label>
@@ -544,7 +752,6 @@ export function GanttView({
                 />
               </div>
             </div>
-
             <DialogFooter>
               <Button
                 type="button"

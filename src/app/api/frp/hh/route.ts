@@ -11,6 +11,16 @@ const createTrabajadorSchema = z.object({
   planta: z.string().trim().max(100).optional().default("Planta Principal"),
 });
 
+const updateTrabajadorSchema = z.object({
+  action: z.literal("update_trabajador"),
+  id: z.string().uuid(),
+  nombre: z.string().trim().min(2).max(140).optional(),
+  rut: z.string().trim().max(24).optional(),
+  cargo: z.string().trim().max(100).optional(),
+  planta: z.string().trim().max(100).optional(),
+  activo: z.boolean().optional(),
+});
+
 const createHhSchema = z.object({
   action: z.literal("create_hh"),
   fecha: z.string().trim().optional(),
@@ -23,9 +33,28 @@ const createHhSchema = z.object({
   observaciones: z.string().trim().max(600).optional().default(""),
 });
 
+const gridCellSchema = z.object({
+  fecha: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  proyecto_id: z.string().uuid(),
+  trabajador_id: z.string().uuid().nullable().optional(),
+  trabajador_nombre: z.string().trim().min(1).max(140),
+  horas_normales: z.coerce.number().min(0).max(24),
+  horas_extras: z.coerce.number().min(0).max(24),
+});
+
+const saveGridSchema = z.object({
+  action: z.literal("save_grid"),
+  desde: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  hasta: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  trabajador_nombres: z.array(z.string().trim().min(1)).min(1),
+  cells: z.array(gridCellSchema).max(5000),
+});
+
 const payloadSchema = z.discriminatedUnion("action", [
   createTrabajadorSchema,
+  updateTrabajadorSchema,
   createHhSchema,
+  saveGridSchema,
 ]);
 
 export async function POST(request: Request) {
@@ -66,6 +95,69 @@ export async function POST(request: Request) {
       return NextResponse.json({ trabajador: data }, { status: 201 });
     }
 
+    if (d.action === "update_trabajador") {
+      const { id, action: _a, ...rest } = d;
+      void _a;
+      const { data, error } = await supabase
+        .from("frp_trabajadores")
+        .update(rest)
+        .eq("id", id)
+        .eq("organization_id", orgId)
+        .select("*")
+        .single();
+      if (error || !data) {
+        return NextResponse.json(
+          { error: error?.message || "Trabajador no encontrado." },
+          { status: 400 }
+        );
+      }
+      return NextResponse.json({ trabajador: data });
+    }
+
+    if (d.action === "save_grid") {
+      // Reemplaza los registros del rango [desde, hasta] para los trabajadores seleccionados en la grilla
+      const { error: delErr } = await supabase
+        .from("frp_hh_diarias")
+        .delete()
+        .eq("organization_id", orgId)
+        .gte("fecha", d.desde)
+        .lte("fecha", d.hasta)
+        .in("trabajador_nombre", d.trabajador_nombres);
+
+      if (delErr) {
+        return NextResponse.json({ error: delErr.message }, { status: 400 });
+      }
+
+      const nonEmpty = d.cells.filter(
+        (c) => c.horas_normales > 0 || c.horas_extras > 0
+      );
+
+      if (nonEmpty.length > 0) {
+        const rows = nonEmpty.map((c) => ({
+          organization_id: orgId,
+          fecha: c.fecha,
+          proyecto_id: c.proyecto_id,
+          trabajador_id: c.trabajador_id || null,
+          trabajador_nombre: c.trabajador_nombre,
+          horas_normales: c.horas_normales,
+          horas_extras: c.horas_extras,
+          actividad: "Carga en grilla HH",
+          observaciones: "",
+          created_by: auth.session.userId,
+        }));
+
+        const { error: insErr } = await supabase
+          .from("frp_hh_diarias")
+          .insert(rows);
+
+        if (insErr) {
+          return NextResponse.json({ error: insErr.message }, { status: 400 });
+        }
+      }
+
+      return NextResponse.json({ ok: true, saved_cells: nonEmpty.length });
+    }
+
     const { data, error } = await supabase
       .from("frp_hh_diarias")
       .insert({
@@ -89,7 +181,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ hh: data }, { status: 201 });
   } catch {
     return NextResponse.json(
-      { error: "Error al registrar HH diarias." },
+      { error: "Error al procesar HH diarias." },
       { status: 500 }
     );
   }

@@ -2,10 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { Loader2, Plus } from "lucide-react";
-import type {
-  FrpBootstrapData,
-  FrpCategoriaInsumo,
-} from "@/types/frp";
+import type { FrpBootstrapData, FrpCategoriaInsumo } from "@/types/frp";
 import { FRP_CATEGORIA_LABELS } from "@/types/frp";
 import { computeFrpBalance, formatNum, frpFetch } from "../frp-client";
 import { Card, CardContent } from "@/components/ui/card";
@@ -51,9 +48,10 @@ export function MateriaPrimaView({
   onRefresh,
   onNotify,
 }: MateriaPrimaViewProps) {
-  const [subTab, setSubTab] = useState<"balance" | "proyeccion" | "catalogo">(
-    "balance"
-  );
+  const [subTab, setSubTab] = useState<
+    "balance" | "proyeccion" | "consolidado" | "catalogo"
+  >("balance");
+
   const effectiveProjectId =
     selectedProyectoId !== "ALL"
       ? selectedProyectoId
@@ -64,16 +62,13 @@ export function MateriaPrimaView({
     [data, selectedProyectoId]
   );
 
-  // Semanas existentes + próximas 6 semanas
   const semanas = useMemo(() => {
     const set = new Set<string>(getNextWeeks(6));
     for (const p of data.proyecciones) {
-      if (selectedProyectoId === "ALL" || p.proyecto_id === selectedProyectoId) {
-        set.add(p.semana);
-      }
+      set.add(p.semana);
     }
     return Array.from(set).sort();
-  }, [data.proyecciones, selectedProyectoId]);
+  }, [data.proyecciones]);
 
   const [presupOpen, setPresupOpen] = useState(false);
   const [insumoOpen, setInsumoOpen] = useState(false);
@@ -143,7 +138,7 @@ export function MateriaPrimaView({
         stock_actual: 0,
         stock_minimo: 50,
       });
-      onNotify("success", "Insumo agregado al catálogo de materia prima.");
+      onNotify("success", "Insumo agregado al catálogo.");
       await onRefresh();
     } catch (err) {
       onNotify(
@@ -182,13 +177,37 @@ export function MateriaPrimaView({
     }
   }
 
+  async function handleUpdateInsumoStock(
+    id: string,
+    field: "stock_actual" | "stock_minimo",
+    value: number
+  ) {
+    try {
+      await frpFetch(moduleId, "/api/frp/materia-prima", {
+        method: "POST",
+        body: JSON.stringify({
+          action: "update_insumo",
+          id,
+          [field]: Math.max(0, value),
+        }),
+      });
+      await onRefresh();
+    } catch (err) {
+      onNotify(
+        "error",
+        err instanceof Error ? err.message : "Error al actualizar stock."
+      );
+    }
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-white p-4">
         <div className="flex flex-wrap items-center gap-1.5">
           {[
             { id: "balance", label: "Balance y Cubicación" },
-            { id: "proyeccion", label: "Matriz Semanal" },
+            { id: "proyeccion", label: "Matriz por Proyecto" },
+            { id: "consolidado", label: "Matriz Consolidada" },
             { id: "catalogo", label: `Catálogo MP (${data.insumos.length})` },
           ].map((t) => (
             <button
@@ -316,22 +335,25 @@ export function MateriaPrimaView({
         </Card>
       )}
 
-      {/* Sub-vista 2: Matriz Semanal */}
+      {/* Sub-vista 2: Matriz por Proyecto */}
       {subTab === "proyeccion" && (
         <Card className="border-slate-200/90 overflow-hidden">
           <CardContent className="p-4">
             {!effectiveProjectId ? (
               <p className="py-8 text-center text-xs text-slate-500">
-                Crea o selecciona un proyecto para editar su proyección semanal de materia prima.
+                Crea o selecciona un proyecto para editar su proyección semanal.
               </p>
             ) : (
               <div className="space-y-2 overflow-x-auto">
                 <p className="text-[11px] text-slate-500">
                   Editando matriz semanal del proyecto{" "}
                   <strong className="text-[#0D1B2A]">
-                    {data.proyectos.find((p) => p.id === effectiveProjectId)?.codigo}
+                    {
+                      data.proyectos.find((p) => p.id === effectiveProjectId)
+                        ?.codigo
+                    }
                   </strong>
-                  . Escribe la cantidad y sal del campo para guardar automáticamente.
+                  . Escribe la cantidad y sal del campo para guardar.
                 </p>
                 <table className="w-full min-w-[760px] text-left text-xs">
                   <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-600">
@@ -342,43 +364,62 @@ export function MateriaPrimaView({
                           {s}
                         </th>
                       ))}
+                      <th className="px-3 py-2.5 text-right">Total</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {data.insumos.map((ins) => (
-                      <tr key={ins.id} className="hover:bg-slate-50/70">
-                        <td className="px-3 py-2 font-medium text-[#0D1B2A]">
-                          {ins.descripcion}{" "}
-                          <span className="text-[10px] text-slate-400">
-                            ({ins.unidad})
-                          </span>
-                        </td>
-                        {semanas.map((sem) => {
-                          const existing = data.proyecciones.find(
-                            (p) =>
-                              p.proyecto_id === effectiveProjectId &&
-                              p.insumo_id === ins.id &&
-                              p.semana === sem
-                          );
-                          return (
-                            <td key={sem} className="px-1.5 py-1.5 text-center">
-                              <input
-                                type="number"
-                                min={0}
-                                step="any"
-                                defaultValue={existing?.cantidad ?? ""}
-                                key={`${effectiveProjectId}-${ins.id}-${sem}-${existing?.cantidad ?? 0}`}
-                                onBlur={(ev) =>
-                                  handleProyeccionBlur(ins.id, sem, ev.target.value)
-                                }
-                                placeholder="0"
-                                className="h-8 w-20 rounded border border-slate-200 px-2 text-right font-mono text-xs focus:border-[#159F91] focus:outline-none"
-                              />
-                            </td>
-                          );
-                        })}
-                      </tr>
-                    ))}
+                    {data.insumos.map((ins) => {
+                      const rowTotal = semanas.reduce((acc, sem) => {
+                        const ex = data.proyecciones.find(
+                          (p) =>
+                            p.proyecto_id === effectiveProjectId &&
+                            p.insumo_id === ins.id &&
+                            p.semana === sem
+                        );
+                        return acc + (ex?.cantidad ?? 0);
+                      }, 0);
+                      return (
+                        <tr key={ins.id} className="hover:bg-slate-50/70">
+                          <td className="px-3 py-2 font-medium text-[#0D1B2A]">
+                            {ins.descripcion}{" "}
+                            <span className="text-[10px] text-slate-400">
+                              ({ins.unidad})
+                            </span>
+                          </td>
+                          {semanas.map((sem) => {
+                            const existing = data.proyecciones.find(
+                              (p) =>
+                                p.proyecto_id === effectiveProjectId &&
+                                p.insumo_id === ins.id &&
+                                p.semana === sem
+                            );
+                            return (
+                              <td key={sem} className="px-1.5 py-1.5 text-center">
+                                <input
+                                  type="number"
+                                  min={0}
+                                  step="any"
+                                  defaultValue={existing?.cantidad ?? ""}
+                                  key={`${effectiveProjectId}-${ins.id}-${sem}-${existing?.cantidad ?? 0}`}
+                                  onBlur={(ev) =>
+                                    handleProyeccionBlur(
+                                      ins.id,
+                                      sem,
+                                      ev.target.value
+                                    )
+                                  }
+                                  placeholder="0"
+                                  className="h-8 w-20 rounded border border-slate-200 px-2 text-right font-mono text-xs focus:border-[#159F91] focus:outline-none"
+                                />
+                              </td>
+                            );
+                          })}
+                          <td className="px-3 py-2 text-right font-mono font-bold text-[#0F7E73]">
+                            {formatNum(rowTotal)}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -387,7 +428,65 @@ export function MateriaPrimaView({
         </Card>
       )}
 
-      {/* Sub-vista 3: Catálogo de Insumos */}
+      {/* Sub-vista 3: Matriz Consolidada (Todos los proyectos sumados por semana) */}
+      {subTab === "consolidado" && (
+        <Card className="border-slate-200/90 overflow-hidden">
+          <CardContent className="p-0 overflow-x-auto">
+            <table className="w-full min-w-[780px] text-left text-xs">
+              <thead className="border-b border-slate-200 bg-[#0D1B2A] text-[11px] font-semibold text-white">
+                <tr>
+                  <th className="px-4 py-2.5">Insumo (Consolidado Planta)</th>
+                  {semanas.map((s) => (
+                    <th key={s} className="px-2 py-2.5 text-right font-mono text-[#5EEAD4]">
+                      {s}
+                    </th>
+                  ))}
+                  <th className="px-4 py-2.5 text-right">Total Req.</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {data.insumos.map((ins) => {
+                  let totalRow = 0;
+                  const vals = semanas.map((sem) => {
+                    const sum = data.proyecciones
+                      .filter((p) => p.insumo_id === ins.id && p.semana === sem)
+                      .reduce((acc, p) => acc + p.cantidad, 0);
+                    totalRow += sum;
+                    return sum;
+                  });
+                  return (
+                    <tr key={ins.id} className="hover:bg-slate-50/70">
+                      <td className="px-4 py-2 font-medium text-[#0D1B2A]">
+                        {ins.descripcion}{" "}
+                        <span className="text-[10px] text-slate-400">
+                          ({ins.unidad})
+                        </span>
+                      </td>
+                      {vals.map((v, idx) => (
+                        <td
+                          key={semanas[idx]}
+                          className={`px-2 py-2 text-right font-mono ${
+                            v > 0
+                              ? "font-semibold text-[#0D1B2A]"
+                              : "text-slate-300"
+                          }`}
+                        >
+                          {v > 0 ? formatNum(v) : "—"}
+                        </td>
+                      ))}
+                      <td className="px-4 py-2 text-right font-mono font-bold text-[#0F7E73]">
+                        {formatNum(totalRow)} {ins.unidad}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Sub-vista 4: Catálogo editable */}
       {subTab === "catalogo" && (
         <Card className="border-slate-200/90 overflow-hidden">
           <CardContent className="p-0 overflow-x-auto">
@@ -405,23 +504,47 @@ export function MateriaPrimaView({
               <tbody className="divide-y divide-slate-100">
                 {data.insumos.map((ins) => (
                   <tr key={ins.id} className="hover:bg-slate-50/70">
-                    <td className="px-4 py-2.5 font-mono text-slate-500">
+                    <td className="px-4 py-2 font-mono text-slate-500">
                       {ins.codigo || "—"}
                     </td>
-                    <td className="px-4 py-2.5 font-medium text-[#0D1B2A]">
+                    <td className="px-4 py-2 font-medium text-[#0D1B2A]">
                       {ins.descripcion}
                     </td>
-                    <td className="px-3 py-2.5">
+                    <td className="px-3 py-2">
                       <Badge variant="outline" className="text-[10px]">
                         {FRP_CATEGORIA_LABELS[ins.categoria]}
                       </Badge>
                     </td>
-                    <td className="px-3 py-2.5 text-slate-600">{ins.unidad}</td>
-                    <td className="px-3 py-2.5 text-right font-mono font-semibold">
-                      {formatNum(ins.stock_actual)}
+                    <td className="px-3 py-2 text-slate-600">{ins.unidad}</td>
+                    <td className="px-3 py-2 text-right">
+                      <input
+                        type="number"
+                        step="any"
+                        defaultValue={ins.stock_actual}
+                        key={`${ins.id}-sa-${ins.stock_actual}`}
+                        onBlur={(ev) => {
+                          const v = Number(ev.target.value) || 0;
+                          if (v !== ins.stock_actual) {
+                            handleUpdateInsumoStock(ins.id, "stock_actual", v);
+                          }
+                        }}
+                        className="h-7 w-24 rounded border border-slate-200 px-2 text-right font-mono text-xs"
+                      />
                     </td>
-                    <td className="px-4 py-2.5 text-right font-mono text-slate-500">
-                      {formatNum(ins.stock_minimo)}
+                    <td className="px-4 py-2 text-right">
+                      <input
+                        type="number"
+                        step="any"
+                        defaultValue={ins.stock_minimo}
+                        key={`${ins.id}-sm-${ins.stock_minimo}`}
+                        onBlur={(ev) => {
+                          const v = Number(ev.target.value) || 0;
+                          if (v !== ins.stock_minimo) {
+                            handleUpdateInsumoStock(ins.id, "stock_minimo", v);
+                          }
+                        }}
+                        className="h-7 w-24 rounded border border-slate-200 px-2 text-right font-mono text-xs"
+                      />
                     </td>
                   </tr>
                 ))}

@@ -1,13 +1,27 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { Clock, Loader2, Trash2, UserPlus } from "lucide-react";
-import type { FrpBootstrapData } from "@/types/frp";
+import { Fragment, useEffect, useMemo, useState } from "react";
+import {
+  CalendarDays,
+  Clock,
+  Download,
+  Edit3,
+  Grid3X3,
+  List,
+  Loader2,
+  Save,
+  Sliders,
+  Trash2,
+  UserPlus,
+  Users,
+} from "lucide-react";
+import type { FrpBootstrapData, FrpTrabajador } from "@/types/frp";
 import { formatNum, frpFetch } from "../frp-client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Badge } from "@/components/ui/badge";
 import {
   Dialog,
   DialogContent,
@@ -24,6 +38,91 @@ interface HhDiariasViewProps {
   onNotify: (type: "success" | "error", text: string) => void;
 }
 
+type HhSubTab = "grilla" | "lista" | "trabajadores" | "patron";
+
+interface DayItem {
+  fecha: string;
+  dow: number; // 0=Dom..6=Sab
+  label: string;
+  dayName: string;
+  weekKey: string;
+}
+
+function getMondayOfWeek(d: Date): Date {
+  const copy = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const offset = (copy.getDay() + 6) % 7;
+  copy.setDate(copy.getDate() - offset);
+  return copy;
+}
+
+function toIsoDate(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function getIsoWeekNumber(iso: string): number {
+  const d = new Date(`${iso}T00:00:00`);
+  const target = new Date(d.valueOf());
+  const offset = (d.getDay() + 6) % 7;
+  target.setDate(target.getDate() - offset + 3);
+  const firstThu = new Date(target.getFullYear(), 0, 4);
+  return 1 + Math.round((target.getTime() - firstThu.getTime()) / (7 * 86400000));
+}
+
+const SHORT_DAYS = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
+
+function buildDaysRange(
+  desde: string,
+  hasta: string,
+  includeWeekend: boolean
+): DayItem[] {
+  if (!desde || !hasta || desde > hasta) return [];
+  const start = new Date(`${desde}T00:00:00`);
+  const end = new Date(`${hasta}T00:00:00`);
+  const days: DayItem[] = [];
+  const cur = new Date(start);
+  let guard = 0;
+
+  while (cur <= end && guard < 45) {
+    guard++;
+    const dow = cur.getDay();
+    if (includeWeekend || (dow !== 0 && dow !== 6)) {
+      const fecha = toIsoDate(cur);
+      const mon = getMondayOfWeek(cur);
+      days.push({
+        fecha,
+        dow,
+        dayName: SHORT_DAYS[dow],
+        label: `${String(cur.getDate()).padStart(2, "0")}/${String(cur.getMonth() + 1).padStart(2, "0")}`,
+        weekKey: toIsoDate(mon),
+      });
+    }
+    cur.setDate(cur.getDate() + 1);
+  }
+  return days;
+}
+
+function formatWeekLabel(weekDays: DayItem[]): string {
+  if (weekDays.length === 0) return "";
+  const first = new Date(`${weekDays[0].fecha}T00:00:00`);
+  const last = new Date(`${weekDays[weekDays.length - 1].fecha}T00:00:00`);
+  const m1 = first
+    .toLocaleDateString("es-CL", { month: "short" })
+    .replace(".", "")
+    .toUpperCase();
+  const m2 = last
+    .toLocaleDateString("es-CL", { month: "short" })
+    .replace(".", "")
+    .toUpperCase();
+  const range =
+    m1 === m2
+      ? `${first.getDate()}-${last.getDate()} ${m1}`
+      : `${first.getDate()} ${m1}-${last.getDate()} ${m2}`;
+  return `SEM ${getIsoWeekNumber(weekDays[0].fecha)} · ${range}`;
+}
+
 export function HhDiariasView({
   moduleId,
   data,
@@ -31,43 +130,284 @@ export function HhDiariasView({
   onRefresh,
   onNotify,
 }: HhDiariasViewProps) {
+  const [subTab, setSubTab] = useState<HhSubTab>("grilla");
+
+  // Rango por defecto: semana actual (lunes a viernes) + semana siguiente (12 días)
+  const defaultRange = useMemo(() => {
+    const mon = getMondayOfWeek(new Date());
+    const fri2 = new Date(mon);
+    fri2.setDate(mon.getDate() + 11);
+    return { desde: toIsoDate(mon), hasta: toIsoDate(fri2) };
+  }, []);
+
+  const [desde, setDesde] = useState(defaultRange.desde);
+  const [hasta, setHasta] = useState(defaultRange.hasta);
+  const [incluirFinde, setIncluirFinde] = useState(false);
+  const [jornadaStd, setJornadaStd] = useState(9);
+
+  // Lista combinada de trabajadores (nómina + nombres ya existentes en registros HH)
+  const allWorkers = useMemo(() => {
+    const map = new Map<
+      string,
+      { id: string | null; nombre: string; cargo: string; activo: boolean }
+    >();
+    for (const w of data.trabajadores) {
+      map.set(w.nombre, {
+        id: w.id,
+        nombre: w.nombre,
+        cargo: w.cargo,
+        activo: w.activo,
+      });
+    }
+    for (const h of data.hhDiarias) {
+      if (!map.has(h.trabajador_nombre)) {
+        map.set(h.trabajador_nombre, {
+          id: h.trabajador_id,
+          nombre: h.trabajador_nombre,
+          cargo: "Operador",
+          activo: true,
+        });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) =>
+      a.nombre.localeCompare(b.nombre)
+    );
+  }, [data.trabajadores, data.hhDiarias]);
+
+  const [selectedWorkers, setSelectedWorkers] = useState<string[]>([]);
+  const [workerPickerOpen, setWorkerPickerOpen] = useState(false);
+  const [workerSearch, setWorkerSearch] = useState("");
+
+  // Seleccionar todos los trabajadores activos inicialmente cuando cargan
+  useEffect(() => {
+    if (selectedWorkers.length === 0 && allWorkers.length > 0) {
+      setSelectedWorkers(
+        allWorkers.filter((w) => w.activo).map((w) => w.nombre)
+      );
+    }
+  }, [allWorkers, selectedWorkers.length]);
+
+  const gridProyectos = useMemo(
+    () =>
+      selectedProyectoId === "ALL"
+        ? data.proyectos.filter((p) => p.etapa !== "cerrado")
+        : data.proyectos.filter((p) => p.id === selectedProyectoId),
+    [data.proyectos, selectedProyectoId]
+  );
+
+  const dias = useMemo(
+    () => buildDaysRange(desde, hasta, incluirFinde),
+    [desde, hasta, incluirFinde]
+  );
+
+  const semanas = useMemo(() => {
+    const map = new Map<string, DayItem[]>();
+    for (const d of dias) {
+      const arr = map.get(d.weekKey) ?? [];
+      arr.push(d);
+      map.set(d.weekKey, arr);
+    }
+    return Array.from(map.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([lunes, weekDays]) => ({
+        lunes,
+        dias: weekDays,
+        label: formatWeekLabel(weekDays),
+      }));
+  }, [dias]);
+
+  // Estado editable de la grilla:
+  // normalKey = `${workerName}||${proyectoId}||${fecha}` -> string
+  // extraKey  = `${workerName}||${fecha}` -> string
+  const [normalCells, setNormalCells] = useState<Record<string, string>>({});
+  const [extraCells, setExtraCells] = useState<Record<string, string>>({});
+  const [dirtyGrid, setDirtyGrid] = useState(false);
+  const [savingGrid, setSavingGrid] = useState(false);
+
+  // Hidratar la grilla desde data.hhDiarias cada vez que cambian los datos o el rango
+  useEffect(() => {
+    const nextNormal: Record<string, number> = {};
+    const nextExtra: Record<string, number> = {};
+
+    for (const h of data.hhDiarias) {
+      if (h.fecha < desde || h.fecha > hasta) continue;
+      const nKey = `${h.trabajador_nombre}||${h.proyecto_id}||${h.fecha}`;
+      nextNormal[nKey] = (nextNormal[nKey] ?? 0) + h.horas_normales;
+      if (h.horas_extras > 0) {
+        const eKey = `${h.trabajador_nombre}||${h.fecha}`;
+        nextExtra[eKey] = (nextExtra[eKey] ?? 0) + h.horas_extras;
+      }
+    }
+
+    const nStr: Record<string, string> = {};
+    for (const [k, v] of Object.entries(nextNormal)) {
+      if (v > 0) nStr[k] = String(v);
+    }
+    const eStr: Record<string, string> = {};
+    for (const [k, v] of Object.entries(nextExtra)) {
+      if (v > 0) eStr[k] = String(v);
+    }
+
+    setNormalCells(nStr);
+    setExtraCells(eStr);
+    setDirtyGrid(false);
+  }, [data.hhDiarias, desde, hasta]);
+
+  function getNum(raw: string | undefined): number {
+    const n = Number(String(raw ?? "").replace(",", "."));
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  }
+
+  function workerDayNormal(workerName: string, fecha: string): number {
+    return gridProyectos.reduce(
+      (sum, p) => sum + getNum(normalCells[`${workerName}||${p.id}||${fecha}`]),
+      0
+    );
+  }
+
+  function workerDayExtra(workerName: string, fecha: string): number {
+    return getNum(extraCells[`${workerName}||${fecha}`]);
+  }
+
+  function workerWeekTotal(workerName: string, weekDays: DayItem[]): number {
+    return weekDays.reduce(
+      (sum, d) =>
+        sum +
+        workerDayNormal(workerName, d.fecha) +
+        workerDayExtra(workerName, d.fecha),
+      0
+    );
+  }
+
+  function workerTotalNormal(workerName: string): number {
+    return dias.reduce((sum, d) => sum + workerDayNormal(workerName, d.fecha), 0);
+  }
+
+  function workerTotalExtra(workerName: string): number {
+    return dias.reduce((sum, d) => sum + workerDayExtra(workerName, d.fecha), 0);
+  }
+
+  const activeGridWorkers = useMemo(
+    () =>
+      allWorkers.filter((w) => selectedWorkers.includes(w.nombre)),
+    [allWorkers, selectedWorkers]
+  );
+
+  async function handleSaveGrid() {
+    if (activeGridWorkers.length === 0 || gridProyectos.length === 0) return;
+    setSavingGrid(true);
+    try {
+      const cells: {
+        fecha: string;
+        proyecto_id: string;
+        trabajador_id: string | null;
+        trabajador_nombre: string;
+        horas_normales: number;
+        horas_extras: number;
+      }[] = [];
+
+      const fallbackProyId = gridProyectos[0].id;
+
+      for (const w of activeGridWorkers) {
+        for (const d of dias) {
+          const extraDay = workerDayExtra(w.nombre, d.fecha);
+          let extraAssigned = false;
+
+          for (const p of gridProyectos) {
+            const hn = getNum(normalCells[`${w.nombre}||${p.id}||${d.fecha}`]);
+            if (hn > 0) {
+              const he = !extraAssigned && extraDay > 0 ? extraDay : 0;
+              if (he > 0) extraAssigned = true;
+              cells.push({
+                fecha: d.fecha,
+                proyecto_id: p.id,
+                trabajador_id: w.id,
+                trabajador_nombre: w.nombre,
+                horas_normales: hn,
+                horas_extras: he,
+              });
+            }
+          }
+
+          if (!extraAssigned && extraDay > 0) {
+            cells.push({
+              fecha: d.fecha,
+              proyecto_id: fallbackProyId,
+              trabajador_id: w.id,
+              trabajador_nombre: w.nombre,
+              horas_normales: 0,
+              horas_extras: extraDay,
+            });
+          }
+        }
+      }
+
+      const res = await frpFetch<{ saved_cells: number }>(
+        moduleId,
+        "/api/frp/hh",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            action: "save_grid",
+            desde,
+            hasta,
+            trabajador_nombres: activeGridWorkers.map((w) => w.nombre),
+            cells,
+          }),
+        }
+      );
+
+      setDirtyGrid(false);
+      onNotify(
+        "success",
+        `Grilla HH guardada (${res.saved_cells} registros en el rango ${desde} → ${hasta}).`
+      );
+      await onRefresh();
+    } catch (err) {
+      onNotify(
+        "error",
+        err instanceof Error ? err.message : "No se pudo guardar la grilla HH."
+      );
+    } finally {
+      setSavingGrid(false);
+    }
+  }
+
+  function handleExportCsvRange() {
+    const proyMap = new Map(data.proyectos.map((p) => [p.id, p.codigo]));
+    const rows = [
+      ["Fecha", "Trabajador", "Proyecto", "HH Normales", "HH Extras", "Total", "Actividad"],
+      ...data.hhDiarias
+        .filter((h) => h.fecha >= desde && h.fecha <= hasta)
+        .map((h) => [
+          h.fecha,
+          h.trabajador_nombre,
+          proyMap.get(h.proyecto_id) ?? "",
+          String(h.horas_normales),
+          String(h.horas_extras),
+          String(h.horas_normales + h.horas_extras),
+          h.actividad.replace(/"/g, '""'),
+        ]),
+    ];
+    const csv = rows.map((r) => r.map((c) => `"${c}"`).join(";")).join("\n");
+    const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `HH_Diarias_${desde}_a_${hasta}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  // Modales Lista / Trabajadores
   const effectiveProjectId =
     selectedProyectoId !== "ALL"
       ? selectedProyectoId
       : data.proyectos[0]?.id ?? "";
 
-  const hhList = useMemo(
-    () =>
-      selectedProyectoId === "ALL"
-        ? data.hhDiarias
-        : data.hhDiarias.filter((h) => h.proyecto_id === selectedProyectoId),
-    [data.hhDiarias, selectedProyectoId]
-  );
-
-  const proyMap = new Map(data.proyectos.map((p) => [p.id, p.codigo]));
-
-  const summaryByWorker = useMemo(() => {
-    const map = new Map<
-      string,
-      { nombre: string; normales: number; extras: number; total: number }
-    >();
-    for (const h of hhList) {
-      const cur = map.get(h.trabajador_nombre) ?? {
-        nombre: h.trabajador_nombre,
-        normales: 0,
-        extras: 0,
-        total: 0,
-      };
-      cur.normales += h.horas_normales;
-      cur.extras += h.horas_extras;
-      cur.total += h.horas_normales + h.horas_extras;
-      map.set(h.trabajador_nombre, cur);
-    }
-    return Array.from(map.values()).sort((a, b) => b.total - a.total);
-  }, [hhList]);
-
   const [hhOpen, setHhOpen] = useState(false);
   const [workerOpen, setWorkerOpen] = useState(false);
+  const [editingWorker, setEditingWorker] = useState<FrpTrabajador | null>(null);
   const [saving, setSaving] = useState(false);
 
   const [hhForm, setHhForm] = useState({
@@ -85,15 +425,71 @@ export function HhDiariasView({
     rut: "",
     cargo: "Operador FRP",
     planta: "Planta Principal",
+    activo: true,
   });
+
+  function openNewWorker() {
+    setEditingWorker(null);
+    setWorkerForm({
+      nombre: "",
+      rut: "",
+      cargo: "Operador FRP",
+      planta: "Planta Principal",
+      activo: true,
+    });
+    setWorkerOpen(true);
+  }
+
+  function openEditWorker(w: FrpTrabajador) {
+    setEditingWorker(w);
+    setWorkerForm({
+      nombre: w.nombre,
+      rut: w.rut,
+      cargo: w.cargo,
+      planta: w.planta,
+      activo: w.activo,
+    });
+    setWorkerOpen(true);
+  }
+
+  async function handleSaveWorker(e: React.FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      if (editingWorker) {
+        await frpFetch(moduleId, "/api/frp/hh", {
+          method: "POST",
+          body: JSON.stringify({
+            action: "update_trabajador",
+            id: editingWorker.id,
+            ...workerForm,
+          }),
+        });
+        onNotify("success", `Trabajador "${workerForm.nombre}" actualizado.`);
+      } else {
+        await frpFetch(moduleId, "/api/frp/hh", {
+          method: "POST",
+          body: JSON.stringify({ action: "create_trabajador", ...workerForm }),
+        });
+        setSelectedWorkers((prev) =>
+          Array.from(new Set([...prev, workerForm.nombre.trim()]))
+        );
+        onNotify("success", `Trabajador "${workerForm.nombre}" agregado.`);
+      }
+      setWorkerOpen(false);
+      await onRefresh();
+    } catch (err) {
+      onNotify(
+        "error",
+        err instanceof Error ? err.message : "No se pudo guardar."
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
 
   async function handleSaveHh(e: React.FormEvent) {
     e.preventDefault();
-    const pid = hhForm.proyecto_id || effectiveProjectId;
-    if (!pid) {
-      onNotify("error", "Primero crea un proyecto.");
-      return;
-    }
     setSaving(true);
     try {
       await frpFetch(moduleId, "/api/frp/hh", {
@@ -101,44 +497,17 @@ export function HhDiariasView({
         body: JSON.stringify({
           action: "create_hh",
           ...hhForm,
-          proyecto_id: pid,
+          proyecto_id: hhForm.proyecto_id || effectiveProjectId,
           trabajador_id: hhForm.trabajador_id || null,
         }),
       });
       setHhOpen(false);
-      onNotify("success", "Jornada de HH registrada correctamente.");
+      onNotify("success", "Registro de HH guardado.");
       await onRefresh();
     } catch (err) {
       onNotify(
         "error",
-        err instanceof Error ? err.message : "No se pudo registrar las HH."
-      );
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function handleSaveWorker(e: React.FormEvent) {
-    e.preventDefault();
-    setSaving(true);
-    try {
-      await frpFetch(moduleId, "/api/frp/hh", {
-        method: "POST",
-        body: JSON.stringify({ action: "create_trabajador", ...workerForm }),
-      });
-      setWorkerOpen(false);
-      setWorkerForm({
-        nombre: "",
-        rut: "",
-        cargo: "Operador FRP",
-        planta: "Planta Principal",
-      });
-      onNotify("success", "Trabajador agregado a la nómina.");
-      await onRefresh();
-    } catch (err) {
-      onNotify(
-        "error",
-        err instanceof Error ? err.message : "No se pudo agregar."
+        err instanceof Error ? err.message : "No se pudo registrar HH."
       );
     } finally {
       setSaving(false);
@@ -149,7 +518,7 @@ export function HhDiariasView({
     if (!window.confirm("¿Eliminar este registro de HH?")) return;
     try {
       await frpFetch(moduleId, `/api/frp/hh/${id}`, { method: "DELETE" });
-      onNotify("success", "Registro de HH eliminado.");
+      onNotify("success", "Registro eliminado.");
       await onRefresh();
     } catch (err) {
       onNotify(
@@ -159,113 +528,570 @@ export function HhDiariasView({
     }
   }
 
-  const totalNormales = hhList.reduce((s, h) => s + h.horas_normales, 0);
-  const totalExtras = hhList.reduce((s, h) => s + h.horas_extras, 0);
+  async function handleUpdateProjectHhBudget(
+    proyectoId: string,
+    hhPresup: number
+  ) {
+    try {
+      await frpFetch(moduleId, `/api/frp/proyectos/${proyectoId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ hh_presupuestadas: hhPresup }),
+      });
+      onNotify("success", "HH presupuestadas actualizadas.");
+      await onRefresh();
+    } catch (err) {
+      onNotify(
+        "error",
+        err instanceof Error ? err.message : "Error al actualizar."
+      );
+    }
+  }
+
+  const hhListFiltered = useMemo(
+    () =>
+      data.hhDiarias.filter((h) => {
+        const matchProy =
+          selectedProyectoId === "ALL" || h.proyecto_id === selectedProyectoId;
+        const matchDate = h.fecha >= desde && h.fecha <= hasta;
+        return matchProy && matchDate;
+      }),
+    [data.hhDiarias, selectedProyectoId, desde, hasta]
+  );
+
+  const proyMap = new Map(data.proyectos.map((p) => [p.id, p.codigo]));
+
+  const grandTotalGrid = activeGridWorkers.reduce(
+    (s, w) => s + workerTotalNormal(w.nombre) + workerTotalExtra(w.nombre),
+    0
+  );
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-white p-4">
-        <div className="flex flex-wrap items-center gap-4 text-xs text-slate-600">
-          <span>
-            Normales:{" "}
-            <strong className="font-mono text-[#0D1B2A]">
-              {formatNum(totalNormales)} HH
-            </strong>
-          </span>
-          <span>
-            Extras:{" "}
-            <strong className="font-mono text-[#D99A55]">
-              {formatNum(totalExtras)} HH
-            </strong>
-          </span>
-          <span>
-            Total:{" "}
-            <strong className="font-mono text-[#159F91]">
-              {formatNum(totalNormales + totalExtras)} HH
-            </strong>
-          </span>
+    <div className="space-y-4">
+      {/* Barra de controles de rango, trabajadores y sub-vistas (idéntica a SG Jorge) */}
+      <div className="space-y-3 rounded-xl border border-slate-200/80 bg-white p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: "grilla", label: "Grilla HH", icon: Grid3X3 },
+                { id: "lista", label: "Lista diaria", icon: List },
+                {
+                  id: "trabajadores",
+                  label: `Trabajadores (${data.trabajadores.length})`,
+                  icon: Users,
+                },
+                { id: "patron", label: "Patrón y jornada", icon: Sliders },
+              ] as const
+            ).map((t) => {
+              const Icon = t.icon;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setSubTab(t.id)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                    subTab === t.id
+                      ? "bg-[#0D1B2A] text-white"
+                      : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  {t.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 text-xs"
+              onClick={openNewWorker}
+            >
+              <UserPlus className="h-3.5 w-3.5 text-[#159F91]" />
+              Nuevo trabajador
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 text-xs"
+              onClick={handleExportCsvRange}
+            >
+              <Download className="h-3.5 w-3.5 text-slate-600" />
+              Exportar CSV rango
+            </Button>
+          </div>
         </div>
 
-        <div className="flex flex-wrap gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => setWorkerOpen(true)}
-          >
-            <UserPlus className="h-4 w-4 text-[#159F91]" />
-            Nuevo trabajador ({data.trabajadores.length})
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            disabled={data.proyectos.length === 0}
-            className="bg-[#0D1B2A] hover:bg-[#159F91]"
-            onClick={() => {
-              const firstW = data.trabajadores[0];
-              setHhForm({
-                fecha: new Date().toISOString().slice(0, 10),
-                proyecto_id: effectiveProjectId,
-                trabajador_id: firstW?.id ?? "",
-                trabajador_nombre: firstW?.nombre ?? "",
-                horas_normales: 9,
-                horas_extras: 0,
-                actividad: "",
-              });
-              setHhOpen(true);
-            }}
-          >
-            <Clock className="h-4 w-4" />
-            Registrar HH diarias
-          </Button>
-        </div>
+        {(subTab === "grilla" || subTab === "lista") && (
+          <div className="flex flex-wrap items-center gap-3 border-t border-slate-100 pt-3 text-xs">
+            <div className="flex items-center gap-1.5">
+              <CalendarDays className="h-3.5 w-3.5 text-[#159F91]" />
+              <span className="font-medium text-slate-600">Desde:</span>
+              <input
+                type="date"
+                value={desde}
+                onChange={(e) => setDesde(e.target.value)}
+                className="h-8 rounded border border-slate-200 px-2 text-xs"
+              />
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="font-medium text-slate-600">Hasta:</span>
+              <input
+                type="date"
+                value={hasta}
+                onChange={(e) => setHasta(e.target.value)}
+                className="h-8 rounded border border-slate-200 px-2 text-xs"
+              />
+            </div>
+            <label className="inline-flex cursor-pointer items-center gap-1.5 text-slate-600">
+              <input
+                type="checkbox"
+                checked={incluirFinde}
+                onChange={(e) => setIncluirFinde(e.target.checked)}
+                className="rounded border-slate-300"
+              />
+              Incluir sábados y domingos
+            </label>
+
+            {subTab === "grilla" && (
+              <div className="relative">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-8 text-xs"
+                  onClick={() => setWorkerPickerOpen((v) => !v)}
+                >
+                  Trabajadores: {selectedWorkers.length} / {allWorkers.length} ▾
+                </Button>
+                {workerPickerOpen && (
+                  <div className="absolute left-0 top-9 z-30 w-64 rounded-lg border border-slate-200 bg-white p-3 shadow-lg space-y-2">
+                    <Input
+                      placeholder="Buscar trabajador..."
+                      value={workerSearch}
+                      onChange={(e) => setWorkerSearch(e.target.value)}
+                      className="h-8 text-xs"
+                    />
+                    <div className="flex gap-1.5">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-7 flex-1 text-[11px]"
+                        onClick={() =>
+                          setSelectedWorkers(allWorkers.map((w) => w.nombre))
+                        }
+                      >
+                        Todos
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-7 flex-1 text-[11px]"
+                        onClick={() => setSelectedWorkers([])}
+                      >
+                        Ninguno
+                      </Button>
+                    </div>
+                    <div className="max-h-44 space-y-1 overflow-y-auto">
+                      {allWorkers
+                        .filter((w) =>
+                          w.nombre
+                            .toLowerCase()
+                            .includes(workerSearch.trim().toLowerCase())
+                        )
+                        .map((w) => (
+                          <label
+                            key={w.nombre}
+                            className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-xs hover:bg-slate-50"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={selectedWorkers.includes(w.nombre)}
+                              onChange={(ev) =>
+                                setSelectedWorkers((prev) =>
+                                  ev.target.checked
+                                    ? [...prev, w.nombre]
+                                    : prev.filter((n) => n !== w.nombre)
+                                )
+                              }
+                            />
+                            <span className="truncate">{w.nombre}</span>
+                          </label>
+                        ))}
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="h-7 w-full bg-[#0D1B2A] text-xs"
+                      onClick={() => setWorkerPickerOpen(false)}
+                    >
+                      Listo
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {subTab === "grilla" && (
+              <div className="ml-auto flex items-center gap-2">
+                <span className="text-slate-500">
+                  <b>{activeGridWorkers.length}</b> trab. · <b>{dias.length}</b>{" "}
+                  días · <b className="text-[#159F91]">{formatNum(grandTotalGrid)} HH</b>
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={
+                    savingGrid ||
+                    activeGridWorkers.length === 0 ||
+                    gridProyectos.length === 0
+                  }
+                  onClick={handleSaveGrid}
+                  className={`h-8 text-xs ${
+                    dirtyGrid
+                      ? "bg-[#159F91] hover:bg-[#0F7E73]"
+                      : "bg-[#0D1B2A] hover:bg-[#159F91]"
+                  }`}
+                >
+                  {savingGrid ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Save className="h-3.5 w-3.5" />
+                  )}
+                  {dirtyGrid ? "Guardar cambios *" : "Guardar grilla"}
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-12">
-        {/* Resumen por trabajador */}
-        <Card className="border-slate-200/90 lg:col-span-4">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-semibold text-[#0D1B2A]">
-              Consolidado por Trabajador
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-2">
-            {summaryByWorker.length === 0 ? (
-              <p className="py-6 text-center text-xs text-slate-400">
-                Sin jornadas registradas.
-              </p>
-            ) : (
-              summaryByWorker.map((w) => (
-                <div
-                  key={w.nombre}
-                  className="flex items-center justify-between rounded-lg border border-slate-100 bg-slate-50/70 px-3 py-2 text-xs"
-                >
-                  <span className="font-medium text-[#0D1B2A]">{w.nombre}</span>
-                  <span className="font-mono font-semibold text-[#0F7E73]">
-                    {formatNum(w.total)} HH
-                    {w.extras > 0 && (
-                      <span className="ml-1 text-[10px] text-[#D99A55]">
-                        (+{formatNum(w.extras)} ext)
-                      </span>
-                    )}
-                  </span>
-                </div>
-              ))
-            )}
-          </CardContent>
-        </Card>
+      {/* ================================================================= */}
+      {/* SUB-VISTA 1: GRILLA MATRICIAL (Trabajador × Proyectos × Días/Sem) */}
+      {/* ================================================================= */}
+      {subTab === "grilla" && (
+        <div className="space-y-4">
+          {activeGridWorkers.length === 0 || gridProyectos.length === 0 ? (
+            <Card className="border-dashed">
+              <CardContent className="py-12 text-center text-sm text-slate-500 space-y-2">
+                <p>
+                  {gridProyectos.length === 0
+                    ? "Primero crea al menos un proyecto activo en Portafolio Proyectos para cargar HH en la grilla."
+                    : "Agrega al menos un trabajador en Nómina o selecciona trabajadores arriba para habilitar la grilla diaria."}
+                </p>
+                {allWorkers.length === 0 && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={openNewWorker}
+                    className="bg-[#0D1B2A]"
+                  >
+                    <UserPlus className="h-4 w-4" />
+                    Agregar primer trabajador
+                  </Button>
+                )}
+              </CardContent>
+            </Card>
+          ) : (
+            <>
+              {/* Resumen semanal por trabajador */}
+              <Card className="border-slate-200/90 overflow-hidden">
+                <CardHeader className="py-2.5 bg-slate-50 border-b border-slate-200">
+                  <CardTitle className="text-xs font-semibold uppercase tracking-wider text-slate-600">
+                    Resumen Semanal de HH ({desde} → {hasta})
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="p-0 overflow-x-auto">
+                  <table className="w-full min-w-[600px] text-left text-xs">
+                    <thead className="border-b border-slate-200 bg-white text-[11px] font-semibold text-slate-600">
+                      <tr>
+                        <th className="px-4 py-2">Trabajador</th>
+                        {semanas.map((s) => (
+                          <th
+                            key={s.lunes}
+                            className="px-3 py-2 text-right font-mono text-[10px]"
+                          >
+                            {s.label}
+                          </th>
+                        ))}
+                        <th className="px-3 py-2 text-right">Normal</th>
+                        <th className="px-3 py-2 text-right text-[#D99A55]">
+                          Extras
+                        </th>
+                        <th className="px-4 py-2 text-right font-bold text-[#0D1B2A]">
+                          Total HH
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {activeGridWorkers.map((w) => {
+                        const norm = workerTotalNormal(w.nombre);
+                        const ext = workerTotalExtra(w.nombre);
+                        return (
+                          <tr key={w.nombre} className="hover:bg-slate-50/70">
+                            <td className="px-4 py-2 font-medium text-[#0D1B2A]">
+                              {w.nombre}
+                            </td>
+                            {semanas.map((s) => (
+                              <td
+                                key={s.lunes}
+                                className="px-3 py-2 text-right font-mono text-slate-600"
+                              >
+                                {formatNum(workerWeekTotal(w.nombre, s.dias))}
+                              </td>
+                            ))}
+                            <td className="px-3 py-2 text-right font-mono">
+                              {formatNum(norm)}
+                            </td>
+                            <td className="px-3 py-2 text-right font-mono text-[#D99A55]">
+                              {formatNum(ext)}
+                            </td>
+                            <td className="px-4 py-2 text-right font-mono font-bold text-[#0F7E73]">
+                              {formatNum(norm + ext)}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </CardContent>
+              </Card>
 
-        {/* Tabla detallada */}
-        <Card className="border-slate-200/90 overflow-hidden lg:col-span-8">
-          <CardHeader className="pb-2">
+              {/* Grilla matricial editable */}
+              <Card className="border-slate-200/90 overflow-hidden">
+                <CardContent className="p-0 overflow-x-auto">
+                  <table className="w-full border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-[#0D1B2A] text-white">
+                        <th
+                          rowSpan={2}
+                          className="sticky left-0 z-20 min-w-[210px] border-r border-white/15 bg-[#0D1B2A] px-3 py-2 text-left font-semibold"
+                        >
+                          Trabajador / Proyecto
+                        </th>
+                        {semanas.map((s) => (
+                          <th
+                            key={s.lunes}
+                            colSpan={s.dias.length}
+                            className="border-r border-white/15 px-2 py-1.5 text-center font-mono text-[10px] font-semibold text-[#5EEAD4]"
+                          >
+                            {s.label}
+                          </th>
+                        ))}
+                        <th
+                          rowSpan={2}
+                          className="min-w-[68px] px-2 py-2 text-right font-semibold"
+                        >
+                          Total
+                        </th>
+                      </tr>
+                      <tr className="border-b border-slate-200 bg-slate-100 text-[10px] font-semibold text-slate-600">
+                        {dias.map((d) => (
+                          <th
+                            key={d.fecha}
+                            className={`min-w-[54px] border-r border-slate-200 px-1 py-1.5 text-center ${
+                              d.dow === 0 || d.dow === 6 ? "bg-amber-50/70" : ""
+                            }`}
+                          >
+                            <div>{d.dayName}</div>
+                            <div className="font-mono text-[9px] text-slate-400">
+                              {d.label}
+                            </div>
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+
+                    <tbody>
+                      {activeGridWorkers.map((w) => {
+                        const wTotal =
+                          workerTotalNormal(w.nombre) +
+                          workerTotalExtra(w.nombre);
+                        return (
+                          <Fragment key={w.nombre}>
+                            {/* Fila cabecera de trabajador */}
+                            <tr className="border-t-2 border-slate-300 bg-[#EBF7F5]/75">
+                              <td className="sticky left-0 z-10 border-r border-slate-200 bg-[#EBF7F5] px-3 py-2 font-bold text-[#0D1B2A]">
+                                {w.nombre}
+                                <span className="ml-1.5 text-[10px] font-normal text-slate-500">
+                                  ({w.cargo})
+                                </span>
+                              </td>
+                              {dias.map((d) => {
+                                const daySum = workerDayNormal(w.nombre, d.fecha);
+                                const diffWarn =
+                                  daySum > 0 &&
+                                  Math.abs(daySum - jornadaStd) > 0.01;
+                                return (
+                                  <td
+                                    key={d.fecha}
+                                    title={
+                                      diffWarn
+                                        ? `Suma normal (${daySum}h) distinta a jornada estándar (${jornadaStd}h)`
+                                        : undefined
+                                    }
+                                    className={`border-r border-slate-200 px-1 py-1.5 text-center font-mono text-[11px] font-bold ${
+                                      diffWarn
+                                        ? "bg-amber-100/80 text-amber-800"
+                                        : "text-[#0F7E73]"
+                                    }`}
+                                  >
+                                    {daySum > 0 ? formatNum(daySum) : "—"}
+                                  </td>
+                                );
+                              })}
+                              <td className="px-2 py-1.5 text-right font-mono font-bold text-[#0D1B2A]">
+                                {formatNum(wTotal)}
+                              </td>
+                            </tr>
+
+                            {/* Filas de cada proyecto */}
+                            {gridProyectos.map((p) => {
+                              const proyRowSum = dias.reduce(
+                                (s, d) =>
+                                  s +
+                                  getNum(
+                                    normalCells[
+                                      `${w.nombre}||${p.id}||${d.fecha}`
+                                    ]
+                                  ),
+                                0
+                              );
+                              return (
+                                <tr
+                                  key={`${w.nombre}-${p.id}`}
+                                  className="border-b border-slate-100 hover:bg-slate-50/70"
+                                >
+                                  <td className="sticky left-0 z-10 border-r border-slate-200 bg-white px-3 py-1 pl-6 text-slate-700">
+                                    <span className="font-mono text-[10px] font-semibold text-[#159F91]">
+                                      {p.codigo}
+                                    </span>{" "}
+                                    <span className="truncate">{p.nombre}</span>
+                                  </td>
+                                  {dias.map((d) => {
+                                    const key = `${w.nombre}||${p.id}||${d.fecha}`;
+                                    return (
+                                      <td
+                                        key={d.fecha}
+                                        className="border-r border-slate-100 p-0.5 text-center"
+                                      >
+                                        <input
+                                          type="number"
+                                          min={0}
+                                          max={24}
+                                          step="0.5"
+                                          value={normalCells[key] ?? ""}
+                                          onChange={(ev) => {
+                                            setNormalCells((prev) => ({
+                                              ...prev,
+                                              [key]: ev.target.value,
+                                            }));
+                                            setDirtyGrid(true);
+                                          }}
+                                          placeholder="·"
+                                          className="h-7 w-12 rounded border border-transparent bg-transparent text-center font-mono text-xs text-[#0D1B2A] hover:border-slate-200 focus:border-[#159F91] focus:bg-white focus:outline-none"
+                                        />
+                                      </td>
+                                    );
+                                  })}
+                                  <td className="px-2 py-1 text-right font-mono text-slate-600">
+                                    {proyRowSum > 0 ? formatNum(proyRowSum) : "—"}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+
+                            {/* Fila Horas Extras del trabajador */}
+                            <tr className="border-b border-slate-200 bg-amber-50/30">
+                              <td className="sticky left-0 z-10 border-r border-slate-200 bg-amber-50/50 px-3 py-1 pl-6 text-[11px] font-semibold text-[#B97A35]">
+                                + Horas extras
+                              </td>
+                              {dias.map((d) => {
+                                const key = `${w.nombre}||${d.fecha}`;
+                                return (
+                                  <td
+                                    key={d.fecha}
+                                    className="border-r border-slate-100 p-0.5 text-center"
+                                  >
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      max={24}
+                                      step="0.5"
+                                      value={extraCells[key] ?? ""}
+                                      onChange={(ev) => {
+                                        setExtraCells((prev) => ({
+                                          ...prev,
+                                          [key]: ev.target.value,
+                                        }));
+                                        setDirtyGrid(true);
+                                      }}
+                                      placeholder="·"
+                                      className="h-7 w-12 rounded border border-transparent bg-transparent text-center font-mono text-xs text-[#B97A35] hover:border-amber-200 focus:border-[#D99A55] focus:bg-white focus:outline-none"
+                                    />
+                                  </td>
+                                );
+                              })}
+                              <td className="px-2 py-1 text-right font-mono font-semibold text-[#B97A35]">
+                                {workerTotalExtra(w.nombre) > 0
+                                  ? formatNum(workerTotalExtra(w.nombre))
+                                  : "—"}
+                              </td>
+                            </tr>
+                          </Fragment>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </CardContent>
+              </Card>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* SUB-VISTA 2: LISTA DIARIA (AppSheet / Tabla)                      */}
+      {/* ================================================================= */}
+      {subTab === "lista" && (
+        <Card className="border-slate-200/90 overflow-hidden">
+          <CardHeader className="flex flex-row items-center justify-between py-3">
             <CardTitle className="text-sm font-semibold text-[#0D1B2A]">
-              Registro Diario de Jornadas ({hhList.length})
+              Registros Diarios ({hhListFiltered.length})
             </CardTitle>
+            <Button
+              type="button"
+              size="sm"
+              disabled={data.proyectos.length === 0}
+              className="h-8 bg-[#0D1B2A] text-xs hover:bg-[#159F91]"
+              onClick={() => {
+                const firstW = data.trabajadores[0];
+                setHhForm({
+                  fecha: new Date().toISOString().slice(0, 10),
+                  proyecto_id: effectiveProjectId,
+                  trabajador_id: firstW?.id ?? "",
+                  trabajador_nombre: firstW?.nombre ?? "",
+                  horas_normales: jornadaStd,
+                  horas_extras: 0,
+                  actividad: "",
+                });
+                setHhOpen(true);
+              }}
+            >
+              <Clock className="h-3.5 w-3.5" />
+              Registrar HH manual
+            </Button>
           </CardHeader>
           <CardContent className="p-0 overflow-x-auto">
-            {hhList.length === 0 ? (
+            {hhListFiltered.length === 0 ? (
               <p className="py-10 text-center text-xs text-slate-400">
-                Registra jornadas diarias para controlar el consumo de HH contra el presupuesto de cada proyecto.
+                Sin registros en el rango seleccionado ({desde} → {hasta}).
               </p>
             ) : (
               <table className="w-full min-w-[640px] text-left text-xs">
@@ -281,7 +1107,7 @@ export function HhDiariasView({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {hhList.map((h) => (
+                  {hhListFiltered.map((h) => (
                     <tr key={h.id} className="hover:bg-slate-50/70">
                       <td className="px-4 py-2 font-mono text-slate-500">
                         {h.fecha}
@@ -319,9 +1145,185 @@ export function HhDiariasView({
             )}
           </CardContent>
         </Card>
-      </div>
+      )}
 
-      {/* Dialog Registrar HH */}
+      {/* ================================================================= */}
+      {/* SUB-VISTA 3: NÓMINA DE TRABAJADORES                               */}
+      {/* ================================================================= */}
+      {subTab === "trabajadores" && (
+        <Card className="border-slate-200/90 overflow-hidden">
+          <CardHeader className="py-3">
+            <CardTitle className="text-sm font-semibold text-[#0D1B2A]">
+              Nómina de Trabajadores de Planta ({data.trabajadores.length})
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="p-0 overflow-x-auto">
+            {data.trabajadores.length === 0 ? (
+              <p className="py-10 text-center text-xs text-slate-400">
+                No hay trabajadores registrados aún. Usa el botón &quot;Nuevo trabajador&quot;.
+              </p>
+            ) : (
+              <table className="w-full min-w-[640px] text-left text-xs">
+                <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-600">
+                  <tr>
+                    <th className="px-4 py-2.5">Nombre</th>
+                    <th className="px-3 py-2.5">RUT</th>
+                    <th className="px-3 py-2.5">Cargo</th>
+                    <th className="px-3 py-2.5">Planta</th>
+                    <th className="px-3 py-2.5">Estado</th>
+                    <th className="px-4 py-2.5 text-right">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {data.trabajadores.map((w) => (
+                    <tr key={w.id} className="hover:bg-slate-50/70">
+                      <td className="px-4 py-2.5 font-semibold text-[#0D1B2A]">
+                        {w.nombre}
+                      </td>
+                      <td className="px-3 py-2.5 font-mono text-slate-500">
+                        {w.rut || "—"}
+                      </td>
+                      <td className="px-3 py-2.5 text-slate-600">{w.cargo}</td>
+                      <td className="px-3 py-2.5 text-slate-600">{w.planta}</td>
+                      <td className="px-3 py-2.5">
+                        <Badge
+                          variant="outline"
+                          className={
+                            w.activo
+                              ? "border-emerald-200 bg-emerald-50 text-[10px] text-emerald-700"
+                              : "border-slate-200 bg-slate-50 text-[10px] text-slate-500"
+                          }
+                        >
+                          {w.activo ? "Activo" : "Inactivo"}
+                        </Badge>
+                      </td>
+                      <td className="px-4 py-2.5 text-right">
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          className="h-7 w-7"
+                          onClick={() => openEditWorker(w)}
+                          title="Editar trabajador"
+                        >
+                          <Edit3 className="h-3.5 w-3.5 text-slate-600" />
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* ================================================================= */}
+      {/* SUB-VISTA 4: PATRÓN DE JORNADA Y PRESUPUESTO HH POR PROYECTO      */}
+      {/* ================================================================= */}
+      {subTab === "patron" && (
+        <div className="grid gap-5 lg:grid-cols-12">
+          <Card className="border-slate-200/90 lg:col-span-4">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm font-semibold text-[#0D1B2A]">
+                Jornada Estándar de Validación
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3 text-xs text-slate-600">
+              <p>
+                La grilla resalta en ámbar cualquier día donde la suma de HH
+                normales de un trabajador difiera de la jornada estándar.
+              </p>
+              <div className="space-y-1">
+                <Label className="text-xs">Horas normales por día (L–V)</Label>
+                <Input
+                  type="number"
+                  min={1}
+                  max={16}
+                  step="0.5"
+                  value={jornadaStd}
+                  onChange={(e) => setJornadaStd(Number(e.target.value) || 9)}
+                  className="w-28"
+                />
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card className="border-slate-200/90 lg:col-span-8">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm font-semibold text-[#0D1B2A]">
+                Presupuesto HH por Proyecto (Control de Desviación)
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="p-0 overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-600">
+                  <tr>
+                    <th className="px-4 py-2.5">Proyecto</th>
+                    <th className="px-3 py-2.5 text-right">HH Ejecutadas</th>
+                    <th className="px-3 py-2.5 text-right">HH Presupuestadas</th>
+                    <th className="px-4 py-2.5 text-right">Consumo %</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {data.proyectos.map((p) => {
+                    const ejec = data.hhDiarias
+                      .filter((h) => h.proyecto_id === p.id)
+                      .reduce((s, h) => s + h.horas_normales + h.horas_extras, 0);
+                    const pct =
+                      p.hh_presupuestadas > 0
+                        ? Math.round((ejec / p.hh_presupuestadas) * 100)
+                        : 0;
+                    return (
+                      <tr key={p.id} className="hover:bg-slate-50/70">
+                        <td className="px-4 py-2 font-medium text-[#0D1B2A]">
+                          <span className="font-mono text-[#159F91]">
+                            {p.codigo}
+                          </span>{" "}
+                          — {p.nombre}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono">
+                          {formatNum(ejec)}
+                        </td>
+                        <td className="px-3 py-2 text-right">
+                          <input
+                            type="number"
+                            min={0}
+                            defaultValue={p.hh_presupuestadas}
+                            key={`${p.id}-${p.hh_presupuestadas}`}
+                            onBlur={(ev) => {
+                              const nextVal = Number(ev.target.value) || 0;
+                              if (nextVal !== p.hh_presupuestadas) {
+                                handleUpdateProjectHhBudget(p.id, nextVal);
+                              }
+                            }}
+                            className="h-7 w-24 rounded border border-slate-200 px-2 text-right font-mono text-xs"
+                          />
+                        </td>
+                        <td className="px-4 py-2 text-right font-mono font-semibold">
+                          <span
+                            className={
+                              pct > 100
+                                ? "text-red-600"
+                                : pct > 80
+                                  ? "text-amber-600"
+                                  : "text-emerald-700"
+                            }
+                          >
+                            {pct}%
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* Dialog Registro Manual HH */}
       <Dialog open={hhOpen} onOpenChange={setHhOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader>
@@ -361,49 +1363,29 @@ export function HhDiariasView({
                 </select>
               </div>
             </div>
-
-            {data.trabajadores.length > 0 && (
-              <div className="space-y-1">
-                <Label>Seleccionar de nómina</Label>
-                <select
-                  value={hhForm.trabajador_id}
-                  onChange={(e) => {
-                    const w = data.trabajadores.find(
-                      (t) => t.id === e.target.value
-                    );
-                    setHhForm((prev) => ({
-                      ...prev,
-                      trabajador_id: e.target.value,
-                      trabajador_nombre: w?.nombre ?? prev.trabajador_nombre,
-                    }));
-                  }}
-                  className="flex h-10 w-full rounded-md border border-slate-200 bg-white px-2.5 text-sm"
-                >
-                  <option value="">Escribir nombre manualmente</option>
-                  {data.trabajadores.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.nombre} ({t.cargo})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
             <div className="space-y-1">
-              <Label>Nombre del trabajador *</Label>
+              <Label>Trabajador *</Label>
               <Input
                 required
-                placeholder="Ej. Juan Pérez"
+                list="frp-workers-datalist"
                 value={hhForm.trabajador_nombre}
-                onChange={(e) =>
+                onChange={(e) => {
+                  const found = data.trabajadores.find(
+                    (t) => t.nombre === e.target.value
+                  );
                   setHhForm((prev) => ({
                     ...prev,
                     trabajador_nombre: e.target.value,
-                  }))
-                }
+                    trabajador_id: found?.id ?? "",
+                  }));
+                }}
               />
+              <datalist id="frp-workers-datalist">
+                {data.trabajadores.map((t) => (
+                  <option key={t.id} value={t.nombre} />
+                ))}
+              </datalist>
             </div>
-
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1">
                 <Label>Horas normales *</Label>
@@ -439,18 +1421,15 @@ export function HhDiariasView({
                 />
               </div>
             </div>
-
             <div className="space-y-1">
-              <Label>Actividad realizada</Label>
+              <Label>Actividad</Label>
               <Input
-                placeholder="Ej. Laminado manual cuerpo tanque"
                 value={hhForm.actividad}
                 onChange={(e) =>
                   setHhForm((prev) => ({ ...prev, actividad: e.target.value }))
                 }
               />
             </div>
-
             <DialogFooter>
               <Button
                 type="button"
@@ -468,11 +1447,13 @@ export function HhDiariasView({
         </DialogContent>
       </Dialog>
 
-      {/* Dialog Nuevo Trabajador */}
+      {/* Dialog Crear / Editar Trabajador */}
       <Dialog open={workerOpen} onOpenChange={setWorkerOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Agregar trabajador a nómina</DialogTitle>
+            <DialogTitle>
+              {editingWorker ? "Editar trabajador" : "Nuevo trabajador"}
+            </DialogTitle>
           </DialogHeader>
           <form onSubmit={handleSaveWorker} className="space-y-3.5">
             <div className="space-y-1">
@@ -506,6 +1487,37 @@ export function HhDiariasView({
                 />
               </div>
             </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1">
+                <Label>Planta</Label>
+                <Input
+                  value={workerForm.planta}
+                  onChange={(e) =>
+                    setWorkerForm((prev) => ({
+                      ...prev,
+                      planta: e.target.value,
+                    }))
+                  }
+                />
+              </div>
+              {editingWorker && (
+                <div className="flex items-end">
+                  <label className="flex h-10 w-full cursor-pointer items-center gap-2 rounded-md border border-slate-200 px-3 text-xs">
+                    <input
+                      type="checkbox"
+                      checked={workerForm.activo}
+                      onChange={(e) =>
+                        setWorkerForm((prev) => ({
+                          ...prev,
+                          activo: e.target.checked,
+                        }))
+                      }
+                    />
+                    Trabajador activo
+                  </label>
+                </div>
+              )}
+            </div>
             <DialogFooter>
               <Button
                 type="button"
@@ -516,7 +1528,7 @@ export function HhDiariasView({
               </Button>
               <Button type="submit" disabled={saving}>
                 {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-                Agregar trabajador
+                {editingWorker ? "Guardar cambios" : "Agregar trabajador"}
               </Button>
             </DialogFooter>
           </form>
