@@ -238,6 +238,7 @@ export interface JumpsellerBootstrapData {
     movements_30d_count: number;
     expiring_value_at_risk: number;
     pending_orders_count: number;
+    pending_purchases_count: number;
   };
   categories: string[];
   recentSyncLogs: JumpsellerSyncLog[];
@@ -568,3 +569,276 @@ export interface ProductRelatedOrderRow {
   dispatched_qty: number;
   lot_codes: string[];
 }
+
+// ==============================================================================
+// FASE 5: PROVEEDORES, COMPRAS, RECEPCIONES, DASHBOARD ANALÍTICO Y 14 REPORTES
+// ==============================================================================
+
+export interface SupplierItem {
+  id: string;
+  organization_id: string;
+  tax_id: string;
+  name: string;
+  contact_name: string;
+  email: string;
+  phone: string;
+  address: string;
+  payment_terms: string;
+  notes: string;
+  active: boolean;
+  orders_count: number;
+  total_purchased: number;
+  created_at: string;
+}
+
+export type PurchaseOrderStatus =
+  | "draft"
+  | "sent"
+  | "partial"
+  | "received"
+  | "canceled";
+
+export const PURCHASE_STATUS_LABELS: Record<PurchaseOrderStatus, string> = {
+  draft: "Borrador",
+  sent: "Enviada",
+  partial: "Recepción parcial",
+  received: "Recibida completa",
+  canceled: "Anulada",
+};
+
+export interface PurchaseOrderItemRow {
+  id: string;
+  purchase_order_id: string;
+  variant_id: string;
+  sku: string;
+  product_name: string;
+  variant_option: string;
+  ordered_qty: number;
+  received_qty: number;
+  pending_qty: number;
+  unit_cost: number;
+  line_total: number;
+  notes: string;
+}
+
+export interface PurchaseReceiptItemRow {
+  id: string;
+  purchase_receipt_id: string;
+  purchase_order_item_id: string;
+  variant_id: string;
+  sku: string;
+  product_name: string;
+  lot_id: string | null;
+  lot_code: string;
+  manufactured_date: string | null;
+  expiration_date: string | null;
+  received_qty: number;
+  unit_cost: number;
+}
+
+export interface PurchaseReceiptRow {
+  id: string;
+  purchase_order_id: string;
+  supplier_name: string;
+  location_name: string;
+  receipt_number: string;
+  document_type: "factura" | "guia" | "boleta" | "otro";
+  document_number: string;
+  document_storage_path: string;
+  document_file_name: string;
+  document_mime_type: string;
+  document_file_size: number;
+  notes: string;
+  received_at: string;
+  items: PurchaseReceiptItemRow[];
+}
+
+export interface PurchaseOrderSummary {
+  id: string;
+  organization_id: string;
+  supplier_id: string;
+  supplier_name: string;
+  location_id: string;
+  location_name: string;
+  po_number: string;
+  status: PurchaseOrderStatus;
+  order_date: string;
+  expected_date: string | null;
+  currency: string;
+  subtotal: number;
+  tax_amount: number;
+  total_amount: number;
+  notes: string;
+  items_count: number;
+  ordered_units: number;
+  received_units: number;
+  receipts_count: number;
+  created_at: string;
+}
+
+export interface PurchaseOrderDetail extends PurchaseOrderSummary {
+  items: PurchaseOrderItemRow[];
+  receipts: PurchaseReceiptRow[];
+}
+
+export interface DashboardAnalyticsData {
+  filters: {
+    from: string;
+    to: string;
+    category: string;
+    search: string;
+    status: string;
+  };
+  summary: {
+    filtered_products: number;
+    filtered_variants: number;
+    physical_total: number;
+    available_total: number;
+    reserved_total: number;
+    blocked_total: number;
+    published_total: number;
+    out_of_stock: number;
+    low_stock: number;
+    expiring_soon_lots: number;
+    expired_lots: number;
+    inventory_value_cost: number;
+    inventory_value_sale: number;
+    movements_in_period: number;
+    pending_purchases: number;
+    pending_orders: number;
+  };
+  charts: {
+    inventoryEvolution: { date: string; stock: number; inbound: number; outbound: number }[];
+    inVsOut: { date: string; entradas: number; salidas: number }[];
+    topRotation: { name: string; sku: string; unidades: number; stock: number }[];
+    lowRotation: { name: string; sku: string; unidades: number; stock: number }[];
+    categoryDistribution: { category: string; unidades: number; productos: number }[];
+    categoryValuation: { category: string; costo: number; venta: number }[];
+    expiringBuckets: { bucket: string; lotes: number; unidades: number; valor: number }[];
+    shrinkageEvolution: { date: string; mermas: number; danados: number; valor: number }[];
+  };
+}
+
+export type JumpsellerReportKey =
+  | "inventory_master"
+  | "inventory_valuation"
+  | "low_and_out_of_stock"
+  | "stock_diff_jumpseller"
+  | "kardex_movements"
+  | "lots_expiring"
+  | "lots_expired_blocked"
+  | "shrinkage_and_damages"
+  | "product_rotation"
+  | "sales_by_product"
+  | "orders_fulfillment"
+  | "purchases_orders"
+  | "purchase_receipts_lots"
+  | "suppliers_directory";
+
+export interface JumpsellerReportDefinition {
+  key: JumpsellerReportKey;
+  title: string;
+  category: "Inventario" | "Lotes y Mermas" | "Ventas y Pedidos" | "Compras y Proveedores";
+  description: string;
+}
+
+export const JUMPSELLER_REPORTS_CATALOG: JumpsellerReportDefinition[] = [
+  {
+    key: "inventory_master",
+    title: "1. Maestro de inventario por SKU y ubicación",
+    category: "Inventario",
+    description:
+      "Stock físico, reservado, bloqueado, disponible, publicado en Jumpseller y diferencia actual.",
+  },
+  {
+    key: "inventory_valuation",
+    title: "2. Inventario valorizado (costo y venta)",
+    category: "Inventario",
+    description:
+      "Valorización financiera por producto, variante y categoría al costo unitario y precio de venta.",
+  },
+  {
+    key: "low_and_out_of_stock",
+    title: "3. Productos sin stock y bajo stock mínimo",
+    category: "Inventario",
+    description:
+      "SKUs críticos agotados o bajo umbral mínimo con déficit sugerido para reposición.",
+  },
+  {
+    key: "stock_diff_jumpseller",
+    title: "4. Diferencias Intranet vs Jumpseller",
+    category: "Inventario",
+    description:
+      "Reconciliación detallada de brechas entre stock disponible corporativo y stock publicado online.",
+  },
+  {
+    key: "kardex_movements",
+    title: "5. Kardex histórico de movimientos",
+    category: "Inventario",
+    description:
+      "Libro mayor inmutable de entradas, salidas, ajustes, transferencias, mermas y despachos.",
+  },
+  {
+    key: "lots_expiring",
+    title: "6. Lotes próximos a vencer (FEFO) y valor en riesgo",
+    category: "Lotes y Mermas",
+    description:
+      "Lotes activos ordenados por fecha de vencimiento más próxima, días restantes y valor económico.",
+  },
+  {
+    key: "lots_expired_blocked",
+    title: "7. Lotes vencidos, bloqueados y en cuarentena",
+    category: "Lotes y Mermas",
+    description:
+      "Control de unidades restringidas no aptas para la venta y trazabilidad de proveedor.",
+  },
+  {
+    key: "shrinkage_and_damages",
+    title: "8. Mermas, productos dañados y ajustes negativos",
+    category: "Lotes y Mermas",
+    description:
+      "Detalle de pérdidas operacionales, cantidades afectadas, motivos y costo estimado.",
+  },
+  {
+    key: "product_rotation",
+    title: "9. Rotación de productos (mayor y menor movimiento)",
+    category: "Ventas y Pedidos",
+    description:
+      "Unidades salidas/despachadas en el período versus existencias actuales e índice de rotación.",
+  },
+  {
+    key: "sales_by_product",
+    title: "10. Ventas por producto y variante",
+    category: "Ventas y Pedidos",
+    description:
+      "Resumen comercial de unidades vendidas, pedidos vinculados e ingresos generados por SKU.",
+  },
+  {
+    key: "orders_fulfillment",
+    title: "11. Pedidos, preparación FEFO y cumplimiento",
+    category: "Ventas y Pedidos",
+    description:
+      "Listado de pedidos Jumpseller, estado de pago, preparación, despacho y restituciones.",
+  },
+  {
+    key: "purchases_orders",
+    title: "12. Órdenes de compra y abastecimiento",
+    category: "Compras y Proveedores",
+    description:
+      "Control de órdenes emitidas, fechas estimadas, avance recibido vs solicitado y montos.",
+  },
+  {
+    key: "purchase_receipts_lots",
+    title: "13. Recepciones de mercadería y lotes generados",
+    category: "Compras y Proveedores",
+    description:
+      "Documentos de compra (facturas/guías), bodegas de recepción y lotes creados automáticamente.",
+  },
+  {
+    key: "suppliers_directory",
+    title: "14. Directorio y volumen por proveedor",
+    category: "Compras y Proveedores",
+    description:
+      "Maestro de proveedores, condiciones de pago, cantidad de órdenes y monto total comprado.",
+  },
+];

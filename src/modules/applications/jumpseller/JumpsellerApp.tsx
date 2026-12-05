@@ -32,8 +32,11 @@ import { ProductosCatalogView } from "./views/ProductosCatalogView";
 import { InventarioView } from "./views/InventarioView";
 import { LotesVencimientosView } from "./views/LotesVencimientosView";
 import { MovimientosKardexView } from "./views/MovimientosKardexView";
+import { ComprasView } from "./views/ComprasView";
+import { ProveedoresView } from "./views/ProveedoresView";
 import { PedidosView } from "./views/PedidosView";
 import { AlertasView } from "./views/AlertasView";
+import { ReportesView } from "./views/ReportesView";
 import { ConfiguracionView } from "./views/ConfiguracionView";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -65,32 +68,11 @@ const NAV_ITEMS: NavItem[] = [
   { id: "inventario", label: "Inventario", icon: Boxes },
   { id: "lotes", label: "Lotes y vencimientos", icon: CalendarClock },
   { id: "movimientos", label: "Movimientos", icon: ArrowLeftRight },
-  {
-    id: "compras",
-    label: "Compras",
-    icon: ShoppingCart,
-    phaseBadge: "Fase 5",
-    phaseDesc:
-      "Órdenes de compra internas, recepciones parciales o completas, documentos adjuntos y generación automática de ingresos y lotes.",
-  },
-  {
-    id: "proveedores",
-    label: "Proveedores",
-    icon: Truck,
-    phaseBadge: "Fase 5",
-    phaseDesc:
-      "Directorio de proveedores, condiciones de pago, historial de órdenes de compra y trazabilidad por lote recibido.",
-  },
+  { id: "compras", label: "Compras", icon: ShoppingCart },
+  { id: "proveedores", label: "Proveedores", icon: Truck },
   { id: "pedidos", label: "Pedidos", icon: ShoppingBag },
   { id: "alertas", label: "Alertas", icon: Bell },
-  {
-    id: "reportes",
-    label: "Reportes",
-    icon: FileBarChart,
-    phaseBadge: "Fase 5",
-    phaseDesc:
-      "14 reportes ejecutivos descargables en Excel y PDF: Maestro de inventario, Kardex, Rotación, Lotes por vencer, Mermas, Diferencias vs Jumpseller y Ventas por producto.",
-  },
+  { id: "reportes", label: "Reportes", icon: FileBarChart },
   { id: "configuracion", label: "Configuración", icon: Settings },
 ];
 
@@ -265,6 +247,11 @@ export default function JumpsellerApp({ module }: RegisteredModuleProps) {
                   <span className="rounded-full bg-amber-500 px-1.5 py-0.5 text-[9px] font-bold text-white">
                     {data.kpis.pending_orders_count}
                   </span>
+                ) : item.id === "compras" &&
+                  data.kpis.pending_purchases_count > 0 ? (
+                  <span className="rounded-full bg-indigo-500 px-1.5 py-0.5 text-[9px] font-bold text-white">
+                    {data.kpis.pending_purchases_count}
+                  </span>
                 ) : item.phaseBadge ? (
                   <span
                     className={`rounded px-1.5 py-0.5 text-[9px] font-semibold ${
@@ -425,6 +412,7 @@ export default function JumpsellerApp({ module }: RegisteredModuleProps) {
         <main className="flex-1 p-4 lg:p-6">
           {activeTab === "dashboard" && (
             <DashboardOverviewView
+              moduleId={module.id}
               data={data}
               syncing={syncing}
               onSyncProducts={handleSyncProducts}
@@ -468,6 +456,23 @@ export default function JumpsellerApp({ module }: RegisteredModuleProps) {
             />
           )}
 
+          {activeTab === "compras" && (
+            <ComprasView
+              moduleId={module.id}
+              bootstrap={data}
+              onRefreshBootstrap={() => loadBootstrap(true)}
+              onNotify={notify}
+            />
+          )}
+
+          {activeTab === "proveedores" && (
+            <ProveedoresView
+              moduleId={module.id}
+              bootstrap={data}
+              onNotify={notify}
+            />
+          )}
+
           {activeTab === "pedidos" && (
             <PedidosView
               moduleId={module.id}
@@ -482,6 +487,14 @@ export default function JumpsellerApp({ module }: RegisteredModuleProps) {
               moduleId={module.id}
               bootstrap={data}
               onRefreshBootstrap={() => loadBootstrap(true)}
+              onNotify={notify}
+            />
+          )}
+
+          {activeTab === "reportes" && (
+            <ReportesView
+              moduleId={module.id}
+              bootstrap={data}
               onNotify={notify}
             />
           )}

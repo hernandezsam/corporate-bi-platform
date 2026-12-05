@@ -68,6 +68,7 @@ export async function GET(request: Request) {
     alertsRes,
     mov30dRes,
     pendingOrdersRes,
+    pendingPurchasesRes,
   ] = await Promise.all([
     fetchAllPaginated<{
       id: string;
@@ -122,6 +123,11 @@ export async function GET(request: Request) {
       .eq("organization_id", orgId)
       .eq("status_enum", "paid")
       .in("preparation_status", ["pending", "reserved"]),
+    supabase
+      .from("purchase_orders")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", orgId)
+      .in("status", ["draft", "sent", "partial"]),
   ]);
 
   const balByVariant = new Map<
@@ -299,6 +305,7 @@ export async function GET(request: Request) {
       movements_30d_count: mov30dRes.count ?? 0,
       expiring_value_at_risk: Math.round(expiringValueAtRisk * 100) / 100,
       pending_orders_count: pendingOrdersRes.count ?? 0,
+      pending_purchases_count: pendingPurchasesRes.count ?? 0,
     },
     categories,
     recentSyncLogs: (logsRes.data ?? []) as JumpsellerSyncLog[],
