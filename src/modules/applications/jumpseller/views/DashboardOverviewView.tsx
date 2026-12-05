@@ -12,6 +12,7 @@ import {
   RefreshCw,
   Settings,
   ShieldAlert,
+  ShoppingBag,
   Wifi,
   WifiOff,
 } from "lucide-react";
@@ -73,12 +74,16 @@ export function DashboardOverviewView({
               {store.store_name} · Control Ejecutivo
             </h2>
             <p className="text-xs text-slate-300">
-              Última sincronización de catálogo:{" "}
+              Última sync catálogo:{" "}
               <strong className="text-white">
                 {formatDateTime(store.last_products_sync_at)}
               </strong>{" "}
+              · Pedidos:{" "}
+              <strong className="text-white">
+                {formatDateTime(store.last_orders_sync_at)}
+              </strong>{" "}
               · Moneda: <strong className="text-white">{currency}</strong> ·{" "}
-              Ubicaciones activas:{" "}
+              Ubicaciones:{" "}
               <strong className="text-white">{data.locations.length}</strong>
             </p>
           </div>
@@ -209,8 +214,24 @@ export function DashboardOverviewView({
         </Card>
       </div>
 
-      {/* Alertas rápidas de stock, lotes y movimientos */}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      {/* Alertas rápidas de stock, lotes, pedidos y movimientos */}
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <button
+          type="button"
+          onClick={() => onNavigate("pedidos")}
+          className="flex items-center justify-between rounded-xl border border-sky-200/80 bg-sky-50/60 p-4 text-left transition hover:bg-sky-50"
+        >
+          <div>
+            <p className="text-xs font-semibold text-sky-800">
+              Pedidos pend. prep.
+            </p>
+            <p className="mt-1 text-2xl font-bold text-sky-900">
+              {formatQty(kpis.pending_orders_count)}
+            </p>
+          </div>
+          <ShoppingBag className="h-7 w-7 text-sky-600" />
+        </button>
+
         <button
           type="button"
           onClick={() => onNavigate("inventario")}

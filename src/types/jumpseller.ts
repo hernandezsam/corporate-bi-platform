@@ -237,6 +237,7 @@ export interface JumpsellerBootstrapData {
     open_alerts_count: number;
     movements_30d_count: number;
     expiring_value_at_risk: number;
+    pending_orders_count: number;
   };
   categories: string[];
   recentSyncLogs: JumpsellerSyncLog[];
@@ -448,4 +449,122 @@ export interface InventoryAlertItem {
   updated_at: string;
   acknowledged_at: string | null;
   resolved_at: string | null;
+}
+
+// ==============================================================================
+// FASE 4: PEDIDOS, RESERVAS, ASIGNACIÓN FEFO Y WEBHOOKS HMAC SHA-256
+// ==============================================================================
+
+export type OrderPreparationStatus =
+  | "pending"
+  | "reserved"
+  | "allocated"
+  | "dispatched"
+  | "canceled";
+
+export const PREPARATION_STATUS_LABELS: Record<OrderPreparationStatus, string> = {
+  pending: "Pendiente preparación",
+  reserved: "Reserva parcial",
+  allocated: "Lotes FEFO asignados",
+  dispatched: "Despachado",
+  canceled: "Cancelado / Restituido",
+};
+
+export interface SalesOrderItemRow {
+  id: string;
+  sales_order_id: string;
+  variant_id: string | null;
+  jumpseller_product_id: number | null;
+  jumpseller_variant_id: number | null;
+  sku: string;
+  product_name: string;
+  variant_option: string;
+  quantity: number;
+  unit_price: number;
+  reserved_qty: number;
+  allocated_qty: number;
+  dispatched_qty: number;
+}
+
+export interface SalesOrderLotAllocationRow {
+  id: string;
+  sales_order_id: string;
+  sales_order_item_id: string;
+  variant_id: string;
+  location_id: string;
+  location_name: string;
+  lot_id: string;
+  lot_code: string;
+  expiration_date: string | null;
+  sku: string;
+  product_name: string;
+  quantity: number;
+  status: "allocated" | "dispatched" | "restocked";
+  dispatched_at: string | null;
+  restocked_at: string | null;
+  created_at: string;
+}
+
+export interface SalesOrderSummary {
+  id: string;
+  organization_id: string;
+  store_id: string;
+  jumpseller_order_id: number;
+  order_number: string;
+  order_date: string;
+  customer_name: string;
+  customer_email: string;
+  customer_phone: string;
+  payment_status: string;
+  status_enum: string;
+  preparation_status: OrderPreparationStatus;
+  fulfillment_status: string;
+  shipping_status: string;
+  shipping_method_name: string;
+  shipping_price: number;
+  subtotal: number;
+  total_amount: number;
+  currency: string;
+  stock_reconciled: boolean;
+  restock_processed: boolean;
+  items_count: number;
+  units_total: number;
+  units_allocated: number;
+  units_dispatched: number;
+  synced_at: string;
+}
+
+export interface SalesOrderDetail extends SalesOrderSummary {
+  shipping_address: Record<string, unknown>;
+  items: SalesOrderItemRow[];
+  allocations: SalesOrderLotAllocationRow[];
+}
+
+export interface JumpsellerWebhookEventItem {
+  id: string;
+  delivery_id: string;
+  event_name: string;
+  resource_id: string;
+  hmac_verified: boolean;
+  status: "received" | "processed" | "ignored_duplicate" | "failed";
+  error_message: string;
+  received_at: string;
+  processed_at: string | null;
+}
+
+export interface ProductRelatedOrderRow {
+  sales_order_id: string;
+  order_number: string;
+  order_date: string;
+  customer_name: string;
+  status_enum: string;
+  preparation_status: OrderPreparationStatus;
+  currency: string;
+  variant_sku: string;
+  variant_option: string;
+  quantity: number;
+  unit_price: number;
+  allocated_qty: number;
+  dispatched_qty: number;
+  lot_codes: string[];
 }

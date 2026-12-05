@@ -32,6 +32,7 @@ import { ProductosCatalogView } from "./views/ProductosCatalogView";
 import { InventarioView } from "./views/InventarioView";
 import { LotesVencimientosView } from "./views/LotesVencimientosView";
 import { MovimientosKardexView } from "./views/MovimientosKardexView";
+import { PedidosView } from "./views/PedidosView";
 import { AlertasView } from "./views/AlertasView";
 import { ConfiguracionView } from "./views/ConfiguracionView";
 import { Button } from "@/components/ui/button";
@@ -80,14 +81,7 @@ const NAV_ITEMS: NavItem[] = [
     phaseDesc:
       "Directorio de proveedores, condiciones de pago, historial de órdenes de compra y trazabilidad por lote recibido.",
   },
-  {
-    id: "pedidos",
-    label: "Pedidos",
-    icon: ShoppingBag,
-    phaseBadge: "Fase 4",
-    phaseDesc:
-      "Sincronización de pedidos desde Jumpseller, webhooks HMAC SHA-256 en tiempo real, reservas, asignación definitiva de lotes FEFO y manejo idempotente de cancelaciones.",
-  },
+  { id: "pedidos", label: "Pedidos", icon: ShoppingBag },
   { id: "alertas", label: "Alertas", icon: Bell },
   {
     id: "reportes",
@@ -266,6 +260,11 @@ export default function JumpsellerApp({ module }: RegisteredModuleProps) {
                   <span className="rounded-full bg-red-500 px-1.5 py-0.5 text-[9px] font-bold text-white">
                     {data.kpis.open_alerts_count}
                   </span>
+                ) : item.id === "pedidos" &&
+                  data.kpis.pending_orders_count > 0 ? (
+                  <span className="rounded-full bg-amber-500 px-1.5 py-0.5 text-[9px] font-bold text-white">
+                    {data.kpis.pending_orders_count}
+                  </span>
                 ) : item.phaseBadge ? (
                   <span
                     className={`rounded px-1.5 py-0.5 text-[9px] font-semibold ${
@@ -328,11 +327,20 @@ export default function JumpsellerApp({ module }: RegisteredModuleProps) {
                       <Icon className="h-4 w-4" />
                       {item.label}
                     </span>
-                    {item.phaseBadge && (
+                    {item.id === "alertas" && data.kpis.open_alerts_count > 0 ? (
+                      <span className="rounded-full bg-red-500 px-1.5 py-0.5 text-[9px] font-bold text-white">
+                        {data.kpis.open_alerts_count}
+                      </span>
+                    ) : item.id === "pedidos" &&
+                      data.kpis.pending_orders_count > 0 ? (
+                      <span className="rounded-full bg-amber-500 px-1.5 py-0.5 text-[9px] font-bold text-white">
+                        {data.kpis.pending_orders_count}
+                      </span>
+                    ) : item.phaseBadge ? (
                       <span className="rounded bg-white/10 px-1.5 py-0.5 text-[9px] text-slate-300">
                         {item.phaseBadge}
                       </span>
-                    )}
+                    ) : null}
                   </button>
                 );
               })}
@@ -456,6 +464,15 @@ export default function JumpsellerApp({ module }: RegisteredModuleProps) {
             <MovimientosKardexView
               moduleId={module.id}
               bootstrap={data}
+              onNotify={notify}
+            />
+          )}
+
+          {activeTab === "pedidos" && (
+            <PedidosView
+              moduleId={module.id}
+              bootstrap={data}
+              onRefreshBootstrap={() => loadBootstrap(true)}
               onNotify={notify}
             />
           )}

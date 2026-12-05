@@ -15,6 +15,7 @@ import type {
   InventoryMovementItem,
   JumpsellerBootstrapData,
   JumpsellerProductWithVariants,
+  ProductRelatedOrderRow,
 } from "@/types/jumpseller";
 import {
   formatMoney,
@@ -54,6 +55,9 @@ export function ProductosCatalogView({
   const [selectedLots, setSelectedLots] = useState<InventoryLotItem[]>([]);
   const [selectedMovements, setSelectedMovements] = useState<
     InventoryMovementItem[]
+  >([]);
+  const [selectedOrders, setSelectedOrders] = useState<
+    ProductRelatedOrderRow[]
   >([]);
 
   const currency = bootstrap.store.currency || "CLP";
@@ -96,10 +100,12 @@ export function ProductosCatalogView({
         product: JumpsellerProductWithVariants;
         lots?: InventoryLotItem[];
         movements?: InventoryMovementItem[];
+        orders?: ProductRelatedOrderRow[];
       }>(moduleId, `/api/jumpseller/products/${productId}`);
       setSelectedProduct(res.product);
       setSelectedLots(res.lots ?? []);
       setSelectedMovements(res.movements ?? []);
+      setSelectedOrders(res.orders ?? []);
     } catch (err) {
       onNotify(
         "error",
@@ -115,6 +121,7 @@ export function ProductosCatalogView({
         product={selectedProduct}
         lots={selectedLots}
         movements={selectedMovements}
+        orders={selectedOrders}
         currency={currency}
         storeUrl={bootstrap.store.store_url}
         canEditCorporate={bootstrap.currentUser.permissions.canManageInventory}

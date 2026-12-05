@@ -10,6 +10,8 @@ import type {
   JumpsellerProduct,
   JumpsellerProductWithVariants,
   JumpsellerVariant,
+  OrderPreparationStatus,
+  ProductRelatedOrderRow,
 } from "@/types/jumpseller";
 
 const uuidSchema = z.string().uuid();
@@ -69,7 +71,7 @@ export async function GET(request: Request, context: RouteContext) {
   ]);
 
   const variantIds = (varRows ?? []).map((v) => String(v.id));
-  const [balRes, lotsRes, movRes] =
+  const [balRes, lotsRes, movRes, orderItemsRes, allocRes] =
     variantIds.length > 0
       ? await Promise.all([
           supabase
@@ -90,8 +92,22 @@ export async function GET(request: Request, context: RouteContext) {
             .in("variant_id", variantIds)
             .order("created_at", { ascending: false })
             .limit(100),
+          supabase
+            .from("sales_order_items")
+            .select(
+              "id, sales_order_id, variant_id, sku, variant_option, quantity, unit_price, allocated_qty, dispatched_qty"
+            )
+            .eq("organization_id", orgId)
+            .in("variant_id", variantIds)
+            .order("created_at", { ascending: false })
+            .limit(100),
+          supabase
+            .from("sales_order_lot_allocations")
+            .select("sales_order_item_id, lot_id, quantity, status")
+            .eq("organization_id", orgId)
+            .in("variant_id", variantIds),
         ])
-      : [{ data: [] }, { data: [] }, { data: [] }];
+      : [{ data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [] }];
   const balRows = balRes.data;
 
   const locMap = new Map(
@@ -326,10 +342,66 @@ export async function GET(request: Request, context: RouteContext) {
     };
   });
 
+  const relatedOrderIds = Array.from(
+    new Set((orderItemsRes.data ?? []).map((i) => String(i.sales_order_id)))
+  );
+  const { data: orderHeaderRows } =
+    relatedOrderIds.length > 0
+      ? await supabase
+          .from("sales_orders")
+          .select(
+            "id, order_number, order_date, customer_name, status_enum, preparation_status, currency"
+          )
+          .eq("organization_id", orgId)
+          .in("id", relatedOrderIds)
+      : { data: [] };
+
+  const orderHeaderMap = new Map(
+    (orderHeaderRows ?? []).map((o) => [String(o.id), o])
+  );
+
+  const lotCodesByOrderItem = new Map<string, string[]>();
+  for (const al of allocRes.data ?? []) {
+    const itemId = String(al.sales_order_item_id);
+    const code = lotCodeMap.get(String(al.lot_id));
+    if (!code) continue;
+    const arr = lotCodesByOrderItem.get(itemId) ?? [];
+    if (!arr.includes(code)) arr.push(code);
+    lotCodesByOrderItem.set(itemId, arr);
+  }
+
+  const productOrders: ProductRelatedOrderRow[] = (orderItemsRes.data ?? [])
+    .map((it) => {
+      const ord = orderHeaderMap.get(String(it.sales_order_id));
+      if (!ord) return null;
+      const vInfo = it.variant_id
+        ? varLookup.get(String(it.variant_id))
+        : undefined;
+      return {
+        sales_order_id: String(ord.id),
+        order_number: String(ord.order_number),
+        order_date: String(ord.order_date),
+        customer_name: String(ord.customer_name ?? ""),
+        status_enum: String(ord.status_enum ?? "pending"),
+        preparation_status: ord.preparation_status as OrderPreparationStatus,
+        currency: String(ord.currency ?? "CLP"),
+        variant_sku: String(it.sku ?? vInfo?.sku ?? ""),
+        variant_option: String(it.variant_option ?? vInfo?.option ?? "Estándar"),
+        quantity: Number(it.quantity ?? 0),
+        unit_price: Number(it.unit_price ?? 0),
+        allocated_qty: Number(it.allocated_qty ?? 0),
+        dispatched_qty: Number(it.dispatched_qty ?? 0),
+        lot_codes: lotCodesByOrderItem.get(String(it.id)) ?? [],
+      };
+    })
+    .filter((row): row is ProductRelatedOrderRow => row !== null)
+    .sort((a, b) => b.order_date.localeCompare(a.order_date));
+
   return NextResponse.json({
     product,
     lots: productLots,
     movements: productMovements,
+    orders: productOrders,
   });
 }
 

@@ -35,30 +35,66 @@ export async function GET(request: Request) {
 
   const since30d = new Date(Date.now() - 30 * 86_400_000).toISOString();
 
+  async function fetchAllPaginated<T>(
+    table: string,
+    selectCols: string,
+    extraFilter?: (q: ReturnType<typeof supabase.from>) => unknown
+  ): Promise<T[]> {
+    const pageSize = 1000;
+    const rows: T[] = [];
+    for (let from = 0; ; from += pageSize) {
+      let q = supabase
+        .from(table)
+        .select(selectCols)
+        .eq("organization_id", orgId)
+        .range(from, from + pageSize - 1);
+      if (extraFilter) {
+        q = extraFilter(q as unknown as ReturnType<typeof supabase.from>) as typeof q;
+      }
+      const { data } = await q;
+      const batch = (data ?? []) as T[];
+      rows.push(...batch);
+      if (batch.length < pageSize) break;
+    }
+    return rows;
+  }
+
   const [
-    productsRes,
-    variantsRes,
-    balancesRes,
+    products,
+    variants,
+    balances,
     logsRes,
     lotsRes,
     alertsRes,
     mov30dRes,
+    pendingOrdersRes,
   ] = await Promise.all([
-    supabase
-      .from("jumpseller_products")
-      .select("id, status, category_name")
-      .eq("organization_id", orgId),
-    supabase
-      .from("jumpseller_variants")
-      .select("id, price, cost, published_stock, min_stock, active")
-      .eq("organization_id", orgId)
-      .eq("active", true),
-    supabase
-      .from("inventory_balances")
-      .select(
-        "variant_id, physical_qty, reserved_qty, blocked_qty, available_qty, published_qty"
-      )
-      .eq("organization_id", orgId),
+    fetchAllPaginated<{
+      id: string;
+      status: string;
+      category_name: string | null;
+    }>("jumpseller_products", "id, status, category_name"),
+    fetchAllPaginated<{
+      id: string;
+      price: number | null;
+      cost: number | null;
+      published_stock: number | null;
+      min_stock: number | null;
+      active: boolean;
+    }>("jumpseller_variants", "id, price, cost, published_stock, min_stock, active", (q) =>
+      (q as unknown as { eq: (col: string, val: boolean) => unknown }).eq("active", true)
+    ),
+    fetchAllPaginated<{
+      variant_id: string;
+      physical_qty: number | null;
+      reserved_qty: number | null;
+      blocked_qty: number | null;
+      available_qty: number | null;
+      published_qty: number | null;
+    }>(
+      "inventory_balances",
+      "variant_id, physical_qty, reserved_qty, blocked_qty, available_qty, published_qty"
+    ),
     supabase
       .from("jumpseller_sync_logs")
       .select("*")
@@ -80,11 +116,13 @@ export async function GET(request: Request) {
       .select("id", { count: "exact", head: true })
       .eq("organization_id", orgId)
       .gte("created_at", since30d),
+    supabase
+      .from("sales_orders")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", orgId)
+      .eq("status_enum", "paid")
+      .in("preparation_status", ["pending", "reserved"]),
   ]);
-
-  const products = productsRes.data ?? [];
-  const variants = variantsRes.data ?? [];
-  const balances = balancesRes.data ?? [];
 
   const balByVariant = new Map<
     string,
@@ -260,6 +298,7 @@ export async function GET(request: Request) {
       open_alerts_count: alertsRes.count ?? 0,
       movements_30d_count: mov30dRes.count ?? 0,
       expiring_value_at_risk: Math.round(expiringValueAtRisk * 100) / 100,
+      pending_orders_count: pendingOrdersRes.count ?? 0,
     },
     categories,
     recentSyncLogs: (logsRes.data ?? []) as JumpsellerSyncLog[],

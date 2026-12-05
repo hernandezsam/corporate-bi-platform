@@ -1,8 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
+  Check,
   CheckCircle2,
+  Copy,
   KeyRound,
   Loader2,
   Lock,
@@ -12,6 +14,7 @@ import {
   ShieldCheck,
   Trash2,
   Users,
+  Webhook,
   XCircle,
 } from "lucide-react";
 import {
@@ -20,6 +23,7 @@ import {
   type JumpsellerBootstrapData,
   type JumpsellerConnectionTestResult,
   type JumpsellerRole,
+  type JumpsellerWebhookEventItem,
 } from "@/types/jumpseller";
 import { formatDateTime, jumpsellerFetch } from "../jumpseller-client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -43,6 +47,18 @@ const ALL_ROLES: JumpsellerRole[] = [
   "purchasing",
   "sales_ops",
   "management",
+];
+
+const SUPPORTED_WEBHOOK_EVENTS = [
+  "product_created",
+  "product_updated",
+  "product_deleted",
+  "product_stock_update",
+  "order_pending",
+  "order_paid",
+  "order_updated",
+  "order_canceled",
+  "order_shipped",
 ];
 
 export function ConfiguracionView({
@@ -83,6 +99,51 @@ export function ConfiguracionView({
   );
   const [savingSettings, setSavingSettings] = useState(false);
   const [savingRoleUserId, setSavingRoleUserId] = useState<string | null>(null);
+
+  // Webhooks HMAC SHA-256 (Fase 4)
+  const [webhookEvents, setWebhookEvents] = useState<
+    JumpsellerWebhookEventItem[]
+  >([]);
+  const [loadingWebhooks, setLoadingWebhooks] = useState(false);
+  const [copiedWebhookUrl, setCopiedWebhookUrl] = useState(false);
+  const [originUrl, setOriginUrl] = useState("");
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      setOriginUrl(window.location.origin);
+    }
+  }, []);
+
+  const loadWebhookEvents = useCallback(async () => {
+    setLoadingWebhooks(true);
+    try {
+      const res = await jumpsellerFetch<{
+        events: JumpsellerWebhookEventItem[];
+      }>(moduleId, "/api/jumpseller/webhooks/events");
+      setWebhookEvents(res.events);
+    } catch {
+      // Silencioso si aún no hay eventos o el usuario no tiene acceso
+    } finally {
+      setLoadingWebhooks(false);
+    }
+  }, [moduleId]);
+
+  useEffect(() => {
+    void loadWebhookEvents();
+  }, [loadWebhookEvents]);
+
+  const webhookEndpointUrl = `${originUrl || "https://TU-DOMINIO"}/api/jumpseller/webhooks?store_id=${data.store.id}`;
+
+  async function handleCopyWebhookUrl() {
+    try {
+      await navigator.clipboard.writeText(webhookEndpointUrl);
+      setCopiedWebhookUrl(true);
+      onNotify("success", "URL del webhook copiada al portapapeles.");
+      setTimeout(() => setCopiedWebhookUrl(false), 2500);
+    } catch {
+      onNotify("error", "No se pudo copiar la URL automáticamente.");
+    }
+  }
 
   async function handleSaveCredentials(e: React.FormEvent) {
     e.preventDefault();
@@ -354,8 +415,8 @@ export function ConfiguracionView({
               </div>
               <p className="text-[11px] text-slate-500">
                 {credStatus.hooks_token_configured
-                  ? "Hooks Token guardado (cifrado en servidor, listo para Fase 4)."
-                  : "Opcional hasta Fase 4: puedes pegarlo abajo cuando habilites webhooks."}
+                  ? "Hooks Token cifrado activo. Firma Jumpseller-Hmac-Sha256 verificada en servidor."
+                  : "Pega tu Hooks Token abajo para activar la recepción en tiempo real con firma HMAC SHA-256."}
               </p>
             </div>
 
@@ -456,7 +517,7 @@ export function ConfiguracionView({
                     id="js-hooks-token"
                     type="password"
                     autoComplete="new-password"
-                    placeholder="Para webhooks HMAC (Fase 4)"
+                    placeholder="Token de firma HMAC SHA-256"
                     value={hooksToken}
                     onChange={(e) => setHooksToken(e.target.value)}
                     className="h-9 bg-white font-mono text-xs"
@@ -533,6 +594,157 @@ export function ConfiguracionView({
             </span>
             {data.store.last_connection_message && (
               <span>· {data.store.last_connection_message}</span>
+            )}
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* 1B. Webhooks Jumpseller (HMAC SHA-256) y Bitácora de Recepción */}
+      <Card className="border-slate-200/90 overflow-hidden">
+        <CardHeader className="pb-3 border-b border-slate-100">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <CardTitle className="flex items-center gap-2 text-sm font-semibold text-[#0D1B2A]">
+              <Webhook className="h-4 w-4 text-[#159F91]" />
+              Webhooks Jumpseller (HMAC SHA-256) · Tiempo Real
+            </CardTitle>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={loadingWebhooks}
+              onClick={() => void loadWebhookEvents()}
+              className="h-7 text-[11px]"
+            >
+              <RefreshCw
+                className={`h-3 w-3 ${loadingWebhooks ? "animate-spin" : ""}`}
+              />
+              Actualizar eventos
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent className="pt-4 space-y-4 text-xs">
+          <div className="grid gap-3 lg:grid-cols-12">
+            <div className="lg:col-span-7 space-y-2">
+              <p className="text-[11px] font-semibold text-slate-700">
+                Endpoint de recepción exclusivo para {data.store.store_name}:
+              </p>
+              <div className="flex items-center gap-2">
+                <Input
+                  readOnly
+                  value={webhookEndpointUrl}
+                  className="h-8 bg-slate-50 font-mono text-[11px] text-slate-700"
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={handleCopyWebhookUrl}
+                  className="h-8 shrink-0 text-xs"
+                >
+                  {copiedWebhookUrl ? (
+                    <Check className="h-3.5 w-3.5 text-emerald-600" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" />
+                  )}
+                  {copiedWebhookUrl ? "Copiada" : "Copiar URL"}
+                </Button>
+              </div>
+              <p className="text-[11px] text-slate-500">
+                Configura esta URL en Jumpseller (<em>Configuración → Webhooks</em>
+                ) y asegúrate de guardar el <strong>Hooks Token</strong> arriba.
+                Cada solicitud se valida con{" "}
+                <code className="font-mono">Jumpseller-Hmac-Sha256</code> y se
+                deduplica por <code className="font-mono">delivery_id</code>.
+              </p>
+            </div>
+
+            <div className="lg:col-span-5 rounded-lg border border-slate-200 bg-slate-50/70 p-3 space-y-1.5">
+              <p className="text-[11px] font-semibold text-[#0D1B2A]">
+                Eventos soportados ({SUPPORTED_WEBHOOK_EVENTS.length})
+              </p>
+              <div className="flex flex-wrap gap-1">
+                {SUPPORTED_WEBHOOK_EVENTS.map((ev) => (
+                  <span
+                    key={ev}
+                    className="rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-700"
+                  >
+                    {ev}
+                  </span>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-slate-200 overflow-hidden">
+            <div className="border-b border-slate-100 bg-slate-50 px-3 py-2 text-[11px] font-semibold text-slate-600">
+              Últimos eventos webhook recibidos ({webhookEvents.length})
+            </div>
+            {webhookEvents.length === 0 ? (
+              <p className="py-6 text-center text-xs text-slate-400">
+                Aún no se han recibido webhooks para esta tienda.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[640px] text-left text-xs">
+                  <thead className="border-b border-slate-100 bg-white text-[11px] font-semibold text-slate-500">
+                    <tr>
+                      <th className="px-3 py-2">Recibido</th>
+                      <th className="px-3 py-2">Evento</th>
+                      <th className="px-3 py-2">Recurso</th>
+                      <th className="px-3 py-2">HMAC</th>
+                      <th className="px-3 py-2">Estado</th>
+                      <th className="px-3 py-2">Detalle</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {webhookEvents.slice(0, 15).map((ev) => (
+                      <tr key={ev.id} className="hover:bg-slate-50/70">
+                        <td className="px-3 py-2 font-mono text-[11px] text-slate-500">
+                          {formatDateTime(ev.received_at)}
+                        </td>
+                        <td className="px-3 py-2 font-mono font-semibold text-[#0D1B2A]">
+                          {ev.event_name}
+                        </td>
+                        <td className="px-3 py-2 font-mono text-slate-600">
+                          {ev.resource_id || "—"}
+                        </td>
+                        <td className="px-3 py-2">
+                          {ev.hmac_verified ? (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700">
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              OK
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-red-600">
+                              <XCircle className="h-3.5 w-3.5" />
+                              Falló
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-3 py-2">
+                          <Badge
+                            variant="outline"
+                            className={
+                              ev.status === "processed"
+                                ? "border-emerald-200 bg-emerald-50 text-[10px] text-emerald-700"
+                                : ev.status === "ignored_duplicate"
+                                  ? "border-slate-200 bg-slate-100 text-[10px] text-slate-600"
+                                  : ev.status === "failed"
+                                    ? "border-red-200 bg-red-50 text-[10px] text-red-700"
+                                    : "border-amber-200 bg-amber-50 text-[10px] text-amber-800"
+                            }
+                          >
+                            {ev.status}
+                          </Badge>
+                        </td>
+                        <td className="px-3 py-2 text-[11px] text-slate-500">
+                          {ev.error_message || ev.delivery_id.slice(0, 18)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
           </div>
         </CardContent>

@@ -81,6 +81,50 @@ export interface JumpsellerApiLocation {
   country?: string | null;
 }
 
+export interface JumpsellerApiOrderProduct {
+  id?: number;
+  variant_id?: number | null;
+  name?: string;
+  sku?: string | null;
+  qty?: number | string;
+  quantity?: number | string;
+  price?: number | string;
+}
+
+export interface JumpsellerApiOrder {
+  id: number;
+  created_at?: string;
+  completed_at?: string | null;
+  status?: string;
+  status_enum?: string;
+  fulfillment_status?: string | null;
+  shipping_required?: boolean;
+  shipping_method_name?: string | null;
+  shipping_price?: number | string | null;
+  subtotal?: number | string | null;
+  total?: number | string | null;
+  currency?: string | null;
+  customer?: {
+    id?: number;
+    fullname?: string | null;
+    name?: string | null;
+    surname?: string | null;
+    email?: string | null;
+    phone?: string | null;
+  } | null;
+  shipping_address?: {
+    name?: string | null;
+    surname?: string | null;
+    address?: string | null;
+    city?: string | null;
+    region?: string | null;
+    country?: string | null;
+    postal?: string | null;
+    phone?: string | null;
+  } | null;
+  products?: JumpsellerApiOrderProduct[];
+}
+
 export class JumpsellerApiError extends Error {
   status: number;
   code: string;
@@ -353,4 +397,78 @@ export async function fetchAllJumpsellerProducts(
   }
 
   return all;
+}
+
+export async function fetchJumpsellerOrdersPage(
+  creds: JumpsellerResolvedCredentials,
+  page: number,
+  limit = 100
+): Promise<JumpsellerApiOrder[]> {
+  const safeLimit = Math.min(100, Math.max(1, limit));
+  const raw = await jumpsellerGet<
+    ({ order?: JumpsellerApiOrder } | JumpsellerApiOrder)[]
+  >(creds, "/orders.json", { page, limit: safeLimit });
+
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((entry) =>
+      entry && typeof entry === "object" && "order" in entry && entry.order
+        ? entry.order
+        : (entry as JumpsellerApiOrder)
+    )
+    .filter((o) => o && typeof o.id === "number");
+}
+
+export async function fetchJumpsellerOrdersAfter(
+  creds: JumpsellerResolvedCredentials,
+  afterId: number,
+  page = 1,
+  limit = 100
+): Promise<JumpsellerApiOrder[]> {
+  const safeLimit = Math.min(100, Math.max(1, limit));
+  const raw = await jumpsellerGet<
+    ({ order?: JumpsellerApiOrder } | JumpsellerApiOrder)[]
+  >(creds, `/orders/after/${afterId}.json`, { page, limit: safeLimit });
+
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((entry) =>
+      entry && typeof entry === "object" && "order" in entry && entry.order
+        ? entry.order
+        : (entry as JumpsellerApiOrder)
+    )
+    .filter((o) => o && typeof o.id === "number");
+}
+
+export async function fetchAllJumpsellerOrders(
+  creds: JumpsellerResolvedCredentials,
+  options?: { afterId?: number | null; maxPages?: number }
+): Promise<JumpsellerApiOrder[]> {
+  const all: JumpsellerApiOrder[] = [];
+  const limit = 100;
+  const maxPages = options?.maxPages ?? 25;
+
+  for (let page = 1; page <= maxPages; page++) {
+    const batch = options?.afterId
+      ? await fetchJumpsellerOrdersAfter(creds, options.afterId, page, limit)
+      : await fetchJumpsellerOrdersPage(creds, page, limit);
+    if (batch.length === 0) break;
+    all.push(...batch);
+    if (batch.length < limit) break;
+  }
+
+  return all;
+}
+
+export async function fetchJumpsellerOrderById(
+  creds: JumpsellerResolvedCredentials,
+  orderId: number
+): Promise<JumpsellerApiOrder> {
+  const raw = await jumpsellerGet<
+    { order?: JumpsellerApiOrder } | JumpsellerApiOrder
+  >(creds, `/orders/${orderId}.json`);
+  if (raw && typeof raw === "object" && "order" in raw && raw.order) {
+    return raw.order;
+  }
+  return raw as JumpsellerApiOrder;
 }

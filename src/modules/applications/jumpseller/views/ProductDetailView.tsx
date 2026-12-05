@@ -17,10 +17,12 @@ import {
 import {
   LOT_STATUS_LABELS,
   MOVEMENT_TYPE_LABELS,
+  PREPARATION_STATUS_LABELS,
   type InventoryLotItem,
   type InventoryMovementItem,
   type JumpsellerProductWithVariants,
   type JumpsellerVariant,
+  type ProductRelatedOrderRow,
 } from "@/types/jumpseller";
 import {
   formatDateTime,
@@ -38,6 +40,7 @@ interface ProductDetailViewProps {
   product: JumpsellerProductWithVariants;
   lots: InventoryLotItem[];
   movements: InventoryMovementItem[];
+  orders: ProductRelatedOrderRow[];
   currency: string;
   storeUrl: string;
   canEditCorporate: boolean;
@@ -59,6 +62,7 @@ export function ProductDetailView({
   product,
   lots,
   movements,
+  orders,
   currency,
   storeUrl,
   canEditCorporate,
@@ -704,18 +708,83 @@ export function ProductDetailView({
         </Card>
       )}
 
+      {/* TAB 5: PEDIDOS RELACIONADOS Y LOTES ASIGNADOS (DATOS REALES FASE 4) */}
       {tab === "pedidos" && (
-        <Card className="border-dashed border-slate-300">
-          <CardContent className="py-10 text-center space-y-2">
-            <ShoppingBag className="mx-auto h-8 w-8 text-[#D99A55]" />
-            <h4 className="text-sm font-bold text-[#0D1B2A]">
-              Pedidos Relacionados y Asignación de Lotes — Fase 4
-            </h4>
-            <p className="mx-auto max-w-lg text-xs text-slate-500">
-              En Fase 4 se sincronizarán los pedidos de Jumpseller con webhooks
-              HMAC SHA-256, reservas y trazabilidad de qué lote fue despachado
-              en cada pedido.
-            </p>
+        <Card className="border-slate-200/90 overflow-hidden">
+          <CardHeader className="py-3 border-b border-slate-100">
+            <CardTitle className="text-sm font-semibold text-[#0D1B2A]">
+              Pedidos Relacionados y Trazabilidad de Lotes ({orders.length})
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="p-0 overflow-x-auto">
+            {orders.length === 0 ? (
+              <p className="py-10 text-center text-xs text-slate-400">
+                Sin pedidos sincronizados que incluyan variantes de este
+                producto. Sincroniza pedidos desde la sección Pedidos o mediante
+                webhooks.
+              </p>
+            ) : (
+              <table className="w-full min-w-[780px] text-left text-xs">
+                <thead className="bg-slate-50 text-[11px] font-semibold text-slate-600">
+                  <tr>
+                    <th className="px-4 py-2.5">Pedido</th>
+                    <th className="px-3 py-2.5">Fecha</th>
+                    <th className="px-3 py-2.5">Cliente</th>
+                    <th className="px-3 py-2.5">Variante / SKU</th>
+                    <th className="px-3 py-2.5 text-right">Cant.</th>
+                    <th className="px-3 py-2.5 text-right">Asig / Desp</th>
+                    <th className="px-3 py-2.5">Lotes asignados</th>
+                    <th className="px-4 py-2.5">Estado</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {orders.map((ord, idx) => (
+                    <tr
+                      key={`${ord.sales_order_id}-${ord.variant_sku}-${idx}`}
+                      className="hover:bg-slate-50/70"
+                    >
+                      <td className="px-4 py-2 font-mono font-bold text-[#0D1B2A]">
+                        #{ord.order_number}
+                      </td>
+                      <td className="px-3 py-2 font-mono text-[11px] text-slate-500">
+                        {formatDateTime(ord.order_date)}
+                      </td>
+                      <td className="px-3 py-2 text-slate-700">
+                        {ord.customer_name || "Sin nombre"}
+                      </td>
+                      <td className="px-3 py-2">
+                        <div className="font-mono text-slate-700">
+                          {ord.variant_sku || "—"}
+                        </div>
+                        <div className="text-[10px] text-slate-500">
+                          {ord.variant_option}
+                        </div>
+                      </td>
+                      <td className="px-3 py-2 text-right font-mono font-bold">
+                        {formatQty(ord.quantity)}
+                      </td>
+                      <td className="px-3 py-2 text-right font-mono text-slate-600">
+                        {formatQty(ord.allocated_qty)} /{" "}
+                        <strong className="text-emerald-700">
+                          {formatQty(ord.dispatched_qty)}
+                        </strong>
+                      </td>
+                      <td className="px-3 py-2 font-mono text-[11px] text-[#0F7E73]">
+                        {ord.lot_codes.length > 0
+                          ? ord.lot_codes.join(", ")
+                          : "—"}
+                      </td>
+                      <td className="px-4 py-2">
+                        <Badge variant="outline" className="text-[10px]">
+                          {PREPARATION_STATUS_LABELS[ord.preparation_status] ??
+                            ord.preparation_status}
+                        </Badge>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
           </CardContent>
         </Card>
       )}
