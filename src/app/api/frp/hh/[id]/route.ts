@@ -19,24 +19,14 @@ export async function DELETE(request: Request, context: RouteContext) {
     return NextResponse.json({ error: "ID inválido." }, { status: 400 });
   }
 
-  const url = new URL(request.url);
-  const kind = url.searchParams.get("kind") || "hh";
-  const table = kind === "trabajador" ? "frp_trabajadores" : "frp_hh_diarias";
   const canManageTeam =
     auth.session.isAdmin || auth.session.profile.role === "ORG_ADMIN";
   const activeUserName =
     auth.session.profile.full_name.trim() || auth.session.profile.email;
 
-  if (kind === "trabajador" && !canManageTeam) {
-    return NextResponse.json(
-      { error: "Solo administradores pueden eliminar integrantes del equipo." },
-      { status: 403 }
-    );
-  }
-
   const supabase = await createServerSupabaseClient();
 
-  if (kind !== "trabajador" && !canManageTeam) {
+  if (!canManageTeam) {
     const { data: existing } = await supabase
       .from("frp_hh_diarias")
       .select("id, trabajador_nombre, created_by")
@@ -65,7 +55,7 @@ export async function DELETE(request: Request, context: RouteContext) {
   }
 
   const { error } = await supabase
-    .from(table)
+    .from("frp_hh_diarias")
     .delete()
     .eq("id", id)
     .eq("organization_id", auth.session.organizationId);

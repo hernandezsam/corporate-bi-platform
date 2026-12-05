@@ -168,8 +168,8 @@ const GUIDE_TOPICS: GuideTopic[] = [
     icon: Clock,
     accent: "#159F91",
     steps: [
-      "El módulo toma automáticamente tu usuario activo de la intranet para registrar tus propias HH en la «Grilla HH» y en «Lista diaria», sin necesidad de crearte manualmente en la nómina.",
-      "Los administradores (ADMIN / ORG_ADMIN) ven sus propias HH por defecto y cuentan con los botones rápidos «Mis HH» / «Todo el equipo» (y el selector «Equipo») para revisar o cargar HH de otros integrantes y gestionar la nómina.",
+      "Las HH se registran exclusivamente a nombre de usuarios autenticados activos de la intranet: al entrar a «Grilla HH» o «Lista diaria» el módulo toma automáticamente tu usuario activo.",
+      "Los administradores (ADMIN / ORG_ADMIN) ven sus propias HH por defecto y cuentan con los botones rápidos «Mis HH» / «Todo el equipo» y el selector «Usuarios intranet» para revisar o cargar HH de otros usuarios activos de su empresa.",
       "Configura la jornada en «Patrón y jornada»: define cuántas horas corresponden al 100% de cada día (Lunes a Domingo), usa un preset rápido (44h L–J 9h / V 8h, 40h L–V 8h o 45h) y presiona «Guardar patrón semanal».",
       "En «Grilla HH», selecciona el rango Desde / Hasta, marca si deseas incluir fines de semana y elige el modo de ingreso: «Porcentaje (%)» o «Horas (HH)».",
       "En modo «Porcentaje (%)», escribe la distribución por proyecto en cada día (ej. 50% y 50% = 100%). El sistema convierte cada porcentaje a horas exactas según el patrón de ese día de la semana.",

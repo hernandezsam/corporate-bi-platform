@@ -196,6 +196,14 @@ export interface FrpBalanceRow {
   saldo_por_pedir: number;
 }
 
+export interface FrpIntranetUser {
+  id: string;
+  full_name: string;
+  email: string;
+  role: string;
+  active: boolean;
+}
+
 export interface FrpHhPatron {
   lunes: number;
   martes: number;
@@ -219,6 +227,7 @@ export interface FrpBootstrapData {
   requisiciones: FrpRequisicion[];
   movimientos: FrpMovimiento[];
   trabajadores: FrpTrabajador[];
+  usuariosIntranet: FrpIntranetUser[];
   hhDiarias: FrpHhDiaria[];
   hhPatron: FrpHhPatron;
 }

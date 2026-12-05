@@ -5,7 +5,6 @@ import {
   CalendarDays,
   Clock,
   Download,
-  Edit3,
   Grid3X3,
   List,
   Loader2,
@@ -14,15 +13,9 @@ import {
   Sliders,
   Trash2,
   UserCheck,
-  UserPlus,
-  Users,
 } from "lucide-react";
 import type { Profile } from "@/types/database";
-import type {
-  FrpBootstrapData,
-  FrpHhPatron,
-  FrpTrabajador,
-} from "@/types/frp";
+import type { FrpBootstrapData, FrpHhPatron } from "@/types/frp";
 import { formatNum, frpFetch } from "../frp-client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -46,7 +39,7 @@ interface HhDiariasViewProps {
   onNotify: (type: "success" | "error", text: string) => void;
 }
 
-type HhSubTab = "grilla" | "lista" | "trabajadores" | "patron";
+type HhSubTab = "grilla" | "lista" | "patron";
 type HhInputMode = "horas" | "porcentaje";
 
 interface DayItem {
@@ -236,7 +229,7 @@ export function HhDiariasView({
     const map = new Map<
       string,
       {
-        id: string | null;
+        id: string;
         nombre: string;
         cargo: string;
         activo: boolean;
@@ -244,53 +237,43 @@ export function HhDiariasView({
       }
     >();
 
-    // Asegura que el usuario activo siempre esté primero en la lista (aunque aún no esté en nómina)
-    const matchedActive = data.trabajadores.find(
-      (w) => w.nombre.trim().toLowerCase() === activeUserLower
-    );
+    // El usuario activo autenticado siempre aparece primero
     map.set(activeUserLower, {
-      id: matchedActive?.id ?? null,
+      id: currentUser.id,
       nombre: activeUserName,
-      cargo: matchedActive?.cargo || "Usuario activo",
+      cargo: currentUser.email,
       activo: true,
       isCurrentUser: true,
     });
 
-    for (const w of data.trabajadores) {
-      const key = w.nombre.trim().toLowerCase();
+    // Solo usuarios activos autenticados de la intranet pertenecientes a la empresa
+    for (const u of data.usuariosIntranet ?? []) {
+      const nombre = (u.full_name || u.email).trim();
+      if (!nombre) continue;
+      const key = nombre.toLowerCase();
       if (!map.has(key)) {
         map.set(key, {
-          id: w.id,
-          nombre: w.nombre,
-          cargo: w.cargo,
-          activo: w.activo,
-          isCurrentUser: false,
+          id: u.id,
+          nombre,
+          cargo: u.email,
+          activo: u.active,
+          isCurrentUser: u.id === currentUser.id,
         });
       }
     }
-    for (const h of data.hhDiarias) {
-      const key = h.trabajador_nombre.trim().toLowerCase();
-      if (!map.has(key)) {
-        map.set(key, {
-          id: h.trabajador_id,
-          nombre: h.trabajador_nombre,
-          cargo: "Especialista",
-          activo: true,
-          isCurrentUser: false,
-        });
-      }
-    }
+
     return Array.from(map.values()).sort((a, b) => {
       if (a.isCurrentUser && !b.isCurrentUser) return -1;
       if (!a.isCurrentUser && b.isCurrentUser) return 1;
       return a.nombre.localeCompare(b.nombre);
     });
-  }, [data.trabajadores, data.hhDiarias, activeUserName, activeUserLower]);
-
-  const activeWorkerEntry = useMemo(
-    () => allWorkers.find((w) => w.isCurrentUser) ?? allWorkers[0],
-    [allWorkers]
-  );
+  }, [
+    data.usuariosIntranet,
+    currentUser.id,
+    currentUser.email,
+    activeUserName,
+    activeUserLower,
+  ]);
 
   // Por defecto se preselecciona únicamente al usuario activo para registrar sus HH al instante
   const [selectedWorkers, setSelectedWorkers] = useState<string[]>([
@@ -489,7 +472,6 @@ export function HhDiariasView({
       const cells: {
         fecha: string;
         proyecto_id: string;
-        trabajador_id: string | null;
         trabajador_nombre: string;
         horas_normales: number;
         horas_extras: number;
@@ -510,7 +492,6 @@ export function HhDiariasView({
               cells.push({
                 fecha: d.fecha,
                 proyecto_id: p.id,
-                trabajador_id: w.id,
                 trabajador_nombre: w.nombre,
                 horas_normales: hn,
                 horas_extras: he,
@@ -522,7 +503,6 @@ export function HhDiariasView({
             cells.push({
               fecha: d.fecha,
               proyecto_id: fallbackProyId,
-              trabajador_id: w.id,
               trabajador_nombre: w.nombre,
               horas_normales: 0,
               horas_extras: extraDay,
@@ -615,7 +595,7 @@ export function HhDiariasView({
     URL.revokeObjectURL(url);
   }
 
-  // Modales Lista / Trabajadores
+  // Modal registro manual HH
   const effectiveProjectId =
     selectedProyectoId !== "ALL"
       ? selectedProyectoId
@@ -624,89 +604,16 @@ export function HhDiariasView({
   const [hhOpen, setHhOpen] = useState(false);
   const [modalMode, setModalMode] = useState<HhInputMode>("porcentaje");
   const [modalPct, setModalPct] = useState<number>(100);
-  const [workerOpen, setWorkerOpen] = useState(false);
-  const [editingWorker, setEditingWorker] = useState<FrpTrabajador | null>(
-    null
-  );
   const [saving, setSaving] = useState(false);
 
   const [hhForm, setHhForm] = useState({
     fecha: new Date().toISOString().slice(0, 10),
     proyecto_id: effectiveProjectId,
-    trabajador_id: activeWorkerEntry?.id ?? "",
     trabajador_nombre: activeUserName,
     horas_normales: 9,
     horas_extras: 0,
     actividad: "",
   });
-
-  const [workerForm, setWorkerForm] = useState({
-    nombre: "",
-    rut: "",
-    cargo: "Especialista",
-    planta: "Sede Principal",
-    activo: true,
-  });
-
-  function openNewWorker() {
-    setEditingWorker(null);
-    setWorkerForm({
-      nombre: "",
-      rut: "",
-      cargo: "Especialista",
-      planta: "Sede Principal",
-      activo: true,
-    });
-    setWorkerOpen(true);
-  }
-
-  function openEditWorker(w: FrpTrabajador) {
-    setEditingWorker(w);
-    setWorkerForm({
-      nombre: w.nombre,
-      rut: w.rut,
-      cargo: w.cargo,
-      planta: w.planta,
-      activo: w.activo,
-    });
-    setWorkerOpen(true);
-  }
-
-  async function handleSaveWorker(e: React.FormEvent) {
-    e.preventDefault();
-    setSaving(true);
-    try {
-      if (editingWorker) {
-        await frpFetch(moduleId, "/api/frp/hh", {
-          method: "POST",
-          body: JSON.stringify({
-            action: "update_trabajador",
-            id: editingWorker.id,
-            ...workerForm,
-          }),
-        });
-        onNotify("success", `Trabajador "${workerForm.nombre}" actualizado.`);
-      } else {
-        await frpFetch(moduleId, "/api/frp/hh", {
-          method: "POST",
-          body: JSON.stringify({ action: "create_trabajador", ...workerForm }),
-        });
-        setSelectedWorkers((prev) =>
-          Array.from(new Set([...prev, workerForm.nombre.trim()]))
-        );
-        onNotify("success", `Trabajador "${workerForm.nombre}" agregado.`);
-      }
-      setWorkerOpen(false);
-      await onRefresh();
-    } catch (err) {
-      onNotify(
-        "error",
-        err instanceof Error ? err.message : "No se pudo guardar."
-      );
-    } finally {
-      setSaving(false);
-    }
-  }
 
   async function handleSaveHh(e: React.FormEvent) {
     e.preventDefault();
@@ -728,9 +635,6 @@ export function HhDiariasView({
             : activeUserName,
           horas_normales: resolvedHours,
           proyecto_id: hhForm.proyecto_id || effectiveProjectId,
-          trabajador_id: canManageTeam
-            ? hhForm.trabajador_id || null
-            : activeWorkerEntry?.id ?? null,
         }),
       });
       setHhOpen(false);
@@ -818,41 +722,32 @@ export function HhDiariasView({
           <div className="flex flex-wrap items-center gap-1.5">
             {(
               [
-                { id: "grilla" as const, label: "Grilla HH", icon: Grid3X3, show: true },
-                { id: "lista" as const, label: "Lista diaria", icon: List, show: true },
-                {
-                  id: "trabajadores" as const,
-                  label: `Equipo (${data.trabajadores.length})`,
-                  icon: Users,
-                  show: canManageTeam,
-                },
+                { id: "grilla" as const, label: "Grilla HH", icon: Grid3X3 },
+                { id: "lista" as const, label: "Lista diaria", icon: List },
                 {
                   id: "patron" as const,
                   label: "Patrón y jornada",
                   icon: Sliders,
-                  show: true,
                 },
               ]
-            )
-              .filter((t) => t.show)
-              .map((t) => {
-                const Icon = t.icon;
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => setSubTab(t.id)}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                      subTab === t.id
-                        ? "bg-[#0D1B2A] text-white"
-                        : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                    }`}
-                  >
-                    <Icon className="h-3.5 w-3.5" />
-                    {t.label}
-                  </button>
-                );
-              })}
+            ).map((t) => {
+              const Icon = t.icon;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setSubTab(t.id)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                    subTab === t.id
+                      ? "bg-[#0D1B2A] text-white"
+                      : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  {t.label}
+                </button>
+              );
+            })}
 
             <span className="ml-1 inline-flex items-center gap-1.5 rounded-full border border-[#159F91]/30 bg-[#EBF7F5] px-2.5 py-1 text-[11px] font-medium text-[#0D1B2A]">
               <UserCheck className="h-3.5 w-3.5 text-[#159F91]" />
@@ -892,18 +787,6 @@ export function HhDiariasView({
               </div>
             )}
 
-            {canManageTeam && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-8 text-xs"
-                onClick={openNewWorker}
-              >
-                <UserPlus className="h-3.5 w-3.5 text-[#159F91]" />
-                Nuevo integrante
-              </Button>
-            )}
             <Button
               type="button"
               variant="outline"
@@ -987,12 +870,15 @@ export function HhDiariasView({
                     className="h-8 text-xs"
                     onClick={() => setWorkerPickerOpen((v) => !v)}
                   >
-                    Equipo: {selectedWorkers.length} / {allWorkers.length} ▾
+                    Usuarios intranet: {selectedWorkers.length} / {allWorkers.length} ▾
                   </Button>
                   {workerPickerOpen && (
                     <div className="absolute left-0 top-9 z-30 w-64 rounded-lg border border-slate-200 bg-white p-3 shadow-lg space-y-2">
+                      <p className="text-[10px] text-slate-500">
+                        Solo usuarios autenticados activos de la intranet.
+                      </p>
                       <Input
-                        placeholder="Buscar integrante..."
+                        placeholder="Buscar usuario..."
                         value={workerSearch}
                         onChange={(e) => setWorkerSearch(e.target.value)}
                         className="h-8 text-xs"
@@ -1124,19 +1010,8 @@ export function HhDiariasView({
                 <p>
                   {gridProyectos.length === 0
                     ? "Primero crea al menos un proyecto activo en Portafolio Proyectos para cargar HH en la grilla."
-                    : "Agrega al menos un integrante en Equipo o selecciónalo arriba para habilitar la grilla diaria."}
+                    : "Selecciona al menos un usuario autenticado de la intranet arriba para habilitar la grilla diaria."}
                 </p>
-                {allWorkers.length === 0 && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={openNewWorker}
-                    className="bg-[#0D1B2A]"
-                  >
-                    <UserPlus className="h-4 w-4" />
-                    Agregar primer integrante
-                  </Button>
-                )}
               </CardContent>
             </Card>
           ) : (
@@ -1509,7 +1384,6 @@ export function HhDiariasView({
                 setHhForm({
                   fecha: todayIso,
                   proyecto_id: effectiveProjectId,
-                  trabajador_id: activeWorkerEntry?.id ?? "",
                   trabajador_nombre: activeUserName,
                   horas_normales: patronForIsoDate(todayIso),
                   horas_extras: 0,
@@ -1593,78 +1467,7 @@ export function HhDiariasView({
       )}
 
       {/* ================================================================= */}
-      {/* SUB-VISTA 3: EQUIPO / NÓMINA                                      */}
-      {/* ================================================================= */}
-      {subTab === "trabajadores" && canManageTeam && (
-        <Card className="border-slate-200/90 overflow-hidden">
-          <CardHeader className="py-3">
-            <CardTitle className="text-sm font-semibold text-[#0D1B2A]">
-              Nómina del Equipo ({data.trabajadores.length})
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-0 overflow-x-auto">
-            {data.trabajadores.length === 0 ? (
-              <p className="py-10 text-center text-xs text-slate-400">
-                No hay integrantes registrados aún. Usa el botón &quot;Nuevo integrante&quot;.
-              </p>
-            ) : (
-              <table className="w-full min-w-[640px] text-left text-xs">
-                <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-600">
-                  <tr>
-                    <th className="px-4 py-2.5">Nombre</th>
-                    <th className="px-3 py-2.5">RUT / ID</th>
-                    <th className="px-3 py-2.5">Cargo / Rol</th>
-                    <th className="px-3 py-2.5">Sede / Área</th>
-                    <th className="px-3 py-2.5">Estado</th>
-                    <th className="px-4 py-2.5 text-right">Acciones</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {data.trabajadores.map((w) => (
-                    <tr key={w.id} className="hover:bg-slate-50/70">
-                      <td className="px-4 py-2.5 font-semibold text-[#0D1B2A]">
-                        {w.nombre}
-                      </td>
-                      <td className="px-3 py-2.5 font-mono text-slate-500">
-                        {w.rut || "—"}
-                      </td>
-                      <td className="px-3 py-2.5 text-slate-600">{w.cargo}</td>
-                      <td className="px-3 py-2.5 text-slate-600">{w.planta}</td>
-                      <td className="px-3 py-2.5">
-                        <Badge
-                          variant="outline"
-                          className={
-                            w.activo
-                              ? "border-emerald-200 bg-emerald-50 text-[10px] text-emerald-700"
-                              : "border-slate-200 bg-slate-50 text-[10px] text-slate-500"
-                          }
-                        >
-                          {w.activo ? "Activo" : "Inactivo"}
-                        </Badge>
-                      </td>
-                      <td className="px-4 py-2.5 text-right">
-                        <Button
-                          type="button"
-                          size="icon"
-                          variant="ghost"
-                          className="h-7 w-7"
-                          onClick={() => openEditWorker(w)}
-                          title="Editar integrante"
-                        >
-                          <Edit3 className="h-3.5 w-3.5 text-slate-600" />
-                        </Button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </CardContent>
-        </Card>
-      )}
-
-      {/* ================================================================= */}
-      {/* SUB-VISTA 4: PATRÓN DE JORNADA POR DÍA DE LA SEMANA + PRESUPUESTO */}
+      {/* SUB-VISTA 3: PATRÓN DE JORNADA POR DÍA DE LA SEMANA + PRESUPUESTO */}
       {/* ================================================================= */}
       {subTab === "patron" && (
         <div className="grid gap-5 lg:grid-cols-12">
@@ -1954,31 +1757,30 @@ export function HhDiariasView({
             </div>
 
             <div className="space-y-1">
-              <Label>Integrante *</Label>
+              <Label>Usuario intranet *</Label>
               {canManageTeam ? (
                 <>
-                  <Input
+                  <select
                     required
-                    list="frp-workers-datalist"
                     value={hhForm.trabajador_nombre}
-                    onChange={(e) => {
-                      const found = allWorkers.find(
-                        (t) =>
-                          t.nombre.trim().toLowerCase() ===
-                          e.target.value.trim().toLowerCase()
-                      );
+                    onChange={(e) =>
                       setHhForm((prev) => ({
                         ...prev,
                         trabajador_nombre: e.target.value,
-                        trabajador_id: found?.id ?? "",
-                      }));
-                    }}
-                  />
-                  <datalist id="frp-workers-datalist">
+                      }))
+                    }
+                    className="flex h-10 w-full rounded-md border border-slate-200 bg-white px-2.5 text-sm"
+                  >
                     {allWorkers.map((t) => (
-                      <option key={t.nombre} value={t.nombre} />
+                      <option key={t.id} value={t.nombre}>
+                        {t.nombre}
+                        {t.isCurrentUser ? " (Tú)" : ""}
+                      </option>
                     ))}
-                  </datalist>
+                  </select>
+                  <p className="text-[11px] text-slate-500">
+                    Solo usuarios autenticados activos de la intranet.
+                  </p>
                 </>
               ) : (
                 <>
@@ -2099,96 +1901,6 @@ export function HhDiariasView({
               <Button type="submit" disabled={saving}>
                 {saving && <Loader2 className="h-4 w-4 animate-spin" />}
                 Guardar HH
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      {/* Dialog Crear / Editar Integrante */}
-      <Dialog open={workerOpen} onOpenChange={setWorkerOpen}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>
-              {editingWorker ? "Editar integrante" : "Nuevo integrante del equipo"}
-            </DialogTitle>
-          </DialogHeader>
-          <form onSubmit={handleSaveWorker} className="space-y-3.5">
-            <div className="space-y-1">
-              <Label>Nombre completo *</Label>
-              <Input
-                required
-                value={workerForm.nombre}
-                onChange={(e) =>
-                  setWorkerForm((prev) => ({ ...prev, nombre: e.target.value }))
-                }
-              />
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1">
-                <Label>RUT / ID</Label>
-                <Input
-                  placeholder="12.345.678-9"
-                  value={workerForm.rut}
-                  onChange={(e) =>
-                    setWorkerForm((prev) => ({ ...prev, rut: e.target.value }))
-                  }
-                />
-              </div>
-              <div className="space-y-1">
-                <Label>Cargo / Especialidad</Label>
-                <Input
-                  placeholder="Ej. Ingeniero, Técnico, Consultor"
-                  value={workerForm.cargo}
-                  onChange={(e) =>
-                    setWorkerForm((prev) => ({ ...prev, cargo: e.target.value }))
-                  }
-                />
-              </div>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1">
-                <Label>Sede / Área</Label>
-                <Input
-                  placeholder="Ej. Sede Principal, Obra Norte"
-                  value={workerForm.planta}
-                  onChange={(e) =>
-                    setWorkerForm((prev) => ({
-                      ...prev,
-                      planta: e.target.value,
-                    }))
-                  }
-                />
-              </div>
-              {editingWorker && (
-                <div className="flex items-end">
-                  <label className="flex h-10 w-full cursor-pointer items-center gap-2 rounded-md border border-slate-200 px-3 text-xs">
-                    <input
-                      type="checkbox"
-                      checked={workerForm.activo}
-                      onChange={(e) =>
-                        setWorkerForm((prev) => ({
-                          ...prev,
-                          activo: e.target.checked,
-                        }))
-                      }
-                    />
-                    Integrante activo
-                  </label>
-                </div>
-              )}
-            </div>
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setWorkerOpen(false)}
-              >
-                Cancelar
-              </Button>
-              <Button type="submit" disabled={saving}>
-                {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-                {editingWorker ? "Guardar cambios" : "Agregar integrante"}
               </Button>
             </DialogFooter>
           </form>

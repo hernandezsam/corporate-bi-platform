@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
 import { verifyFrpApiRequest } from "@/lib/frp/auth";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import type {
   FrpBootstrapData,
   FrpComponente,
   FrpHhDiaria,
   FrpInsumo,
+  FrpIntranetUser,
   FrpMovimiento,
   FrpProyeccion,
   FrpProyecto,
@@ -123,6 +125,50 @@ export async function GET(request: Request) {
     })
   );
 
+  const canManageTeam =
+    auth.session.isAdmin || auth.session.profile.role === "ORG_ADMIN";
+
+  let usuariosIntranet: FrpIntranetUser[] = [
+    {
+      id: auth.session.profile.id,
+      full_name:
+        auth.session.profile.full_name.trim() || auth.session.profile.email,
+      email: auth.session.profile.email,
+      role: auth.session.profile.role,
+      active: auth.session.profile.active,
+    },
+  ];
+
+  if (canManageTeam) {
+    try {
+      const adminClient = createAdminSupabaseClient();
+      const { data: orgUsers } = await adminClient
+        .from("profiles")
+        .select("id, full_name, email, role, active")
+        .eq("organization_id", orgId)
+        .eq("active", true)
+        .order("full_name", { ascending: true });
+
+      const userMap = new Map<string, FrpIntranetUser>();
+      for (const u of orgUsers ?? []) {
+        userMap.set(String(u.id), {
+          id: String(u.id),
+          full_name: String(u.full_name ?? "").trim() || String(u.email ?? ""),
+          email: String(u.email ?? ""),
+          role: String(u.role ?? "USER"),
+          active: Boolean(u.active),
+        });
+      }
+      // Garantiza que el usuario activo siempre esté incluido (ej. ADMIN viendo otra empresa)
+      if (!userMap.has(auth.session.profile.id)) {
+        userMap.set(auth.session.profile.id, usuariosIntranet[0]);
+      }
+      usuariosIntranet = Array.from(userMap.values());
+    } catch {
+      // Fallback seguro al usuario activo si no está disponible el cliente admin
+    }
+  }
+
   const payload: FrpBootstrapData = {
     organization: {
       id: orgId,
@@ -159,6 +205,7 @@ export async function GET(request: Request) {
       cantidad: Number(mv.cantidad ?? 0),
     })),
     trabajadores: (trabajadoresRes.data ?? []) as FrpTrabajador[],
+    usuariosIntranet,
     hhDiarias: ((hhRes.data ?? []) as FrpHhDiaria[]).map((h) => ({
       ...h,
       horas_normales: Number(h.horas_normales ?? 0),
