@@ -26,7 +26,7 @@ const createHhSchema = z.object({
   fecha: z.string().trim().optional(),
   proyecto_id: z.string().uuid("Seleccione un proyecto."),
   trabajador_id: z.string().uuid().nullable().optional(),
-  trabajador_nombre: z.string().trim().min(2, "Indique el trabajador.").max(140),
+  trabajador_nombre: z.string().trim().max(140).optional().default(""),
   horas_normales: z.coerce.number().min(0).max(24),
   horas_extras: z.coerce.number().min(0).max(24).optional().default(0),
   actividad: z.string().trim().max(200).optional().default(""),
@@ -88,9 +88,34 @@ export async function POST(request: Request) {
 
     const supabase = await createServerSupabaseClient();
     const orgId = auth.session.organizationId;
+    const canManageTeam =
+      auth.session.isAdmin || auth.session.profile.role === "ORG_ADMIN";
+    const activeUserName =
+      auth.session.profile.full_name.trim() || auth.session.profile.email;
     const d = parsed.data;
 
+    async function findTrabajadorIdByName(
+      nombre: string
+    ): Promise<string | null> {
+      const target = nombre.trim().toLowerCase();
+      if (!target) return null;
+      const { data: workers } = await supabase
+        .from("frp_trabajadores")
+        .select("id, nombre")
+        .eq("organization_id", orgId);
+      const match = (workers ?? []).find(
+        (w) => String(w.nombre).trim().toLowerCase() === target
+      );
+      return match ? String(match.id) : null;
+    }
+
     if (d.action === "create_trabajador") {
+      if (!canManageTeam) {
+        return NextResponse.json(
+          { error: "Solo administradores pueden agregar integrantes al equipo." },
+          { status: 403 }
+        );
+      }
       const { data, error } = await supabase
         .from("frp_trabajadores")
         .insert({
@@ -109,6 +134,12 @@ export async function POST(request: Request) {
     }
 
     if (d.action === "update_trabajador") {
+      if (!canManageTeam) {
+        return NextResponse.json(
+          { error: "Solo administradores pueden editar integrantes del equipo." },
+          { status: 403 }
+        );
+      }
       const { id, action: _a, ...rest } = d;
       void _a;
       const { data, error } = await supabase
@@ -128,6 +159,12 @@ export async function POST(request: Request) {
     }
 
     if (d.action === "save_patron") {
+      if (!canManageTeam) {
+        return NextResponse.json(
+          { error: "Solo administradores pueden modificar el patrón semanal." },
+          { status: 403 }
+        );
+      }
       const { action: _a, ...days } = d;
       void _a;
       const { data, error } = await supabase
@@ -152,6 +189,12 @@ export async function POST(request: Request) {
     }
 
     if (d.action === "save_grid") {
+      // Para usuarios estándar (USER), se restringe estrictamente al usuario activo.
+      const activeTrabajadorId = await findTrabajadorIdByName(activeUserName);
+      const targetWorkerNames = canManageTeam
+        ? d.trabajador_nombres
+        : [activeUserName];
+
       // Reemplaza únicamente los registros del rango [desde, hasta] para los trabajadores
       // y proyectos visibles en la grilla (nunca borra HH de otros proyectos o proyectos cerrados).
       let delQuery = supabase
@@ -160,7 +203,7 @@ export async function POST(request: Request) {
         .eq("organization_id", orgId)
         .gte("fecha", d.desde)
         .lte("fecha", d.hasta)
-        .in("trabajador_nombre", d.trabajador_nombres);
+        .in("trabajador_nombre", targetWorkerNames);
 
       if (d.proyecto_ids && d.proyecto_ids.length > 0) {
         delQuery = delQuery.in("proyecto_id", d.proyecto_ids);
@@ -172,23 +215,43 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: delErr.message }, { status: 400 });
       }
 
-      const nonEmpty = d.cells.filter(
+      const scopedCells = canManageTeam
+        ? d.cells
+        : d.cells
+            .filter(
+              (c) =>
+                c.trabajador_nombre.trim().toLowerCase() ===
+                activeUserName.toLowerCase()
+            )
+            .map((c) => ({
+              ...c,
+              trabajador_nombre: activeUserName,
+              trabajador_id: activeTrabajadorId,
+            }));
+
+      const nonEmpty = scopedCells.filter(
         (c) => c.horas_normales > 0 || c.horas_extras > 0
       );
 
       if (nonEmpty.length > 0) {
-        const rows = nonEmpty.map((c) => ({
-          organization_id: orgId,
-          fecha: c.fecha,
-          proyecto_id: c.proyecto_id,
-          trabajador_id: c.trabajador_id || null,
-          trabajador_nombre: c.trabajador_nombre,
-          horas_normales: c.horas_normales,
-          horas_extras: c.horas_extras,
-          actividad: "Carga en grilla HH",
-          observaciones: "",
-          created_by: auth.session.userId,
-        }));
+        const rows = nonEmpty.map((c) => {
+          const isActive =
+            c.trabajador_nombre.trim().toLowerCase() ===
+            activeUserName.toLowerCase();
+          return {
+            organization_id: orgId,
+            fecha: c.fecha,
+            proyecto_id: c.proyecto_id,
+            trabajador_id:
+              c.trabajador_id || (isActive ? activeTrabajadorId : null),
+            trabajador_nombre: isActive ? activeUserName : c.trabajador_nombre,
+            horas_normales: c.horas_normales,
+            horas_extras: c.horas_extras,
+            actividad: "Carga en grilla HH",
+            observaciones: "",
+            created_by: auth.session.userId,
+          };
+        });
 
         const { error: insErr } = await supabase
           .from("frp_hh_diarias")
@@ -202,14 +265,21 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: true, saved_cells: nonEmpty.length });
     }
 
+    const resolvedNombre = canManageTeam
+      ? d.trabajador_nombre.trim() || activeUserName
+      : activeUserName;
+    const resolvedTrabajadorId = canManageTeam
+      ? d.trabajador_id || (await findTrabajadorIdByName(resolvedNombre))
+      : await findTrabajadorIdByName(activeUserName);
+
     const { data, error } = await supabase
       .from("frp_hh_diarias")
       .insert({
         organization_id: orgId,
         fecha: d.fecha || new Date().toISOString().slice(0, 10),
         proyecto_id: d.proyecto_id,
-        trabajador_id: d.trabajador_id || null,
-        trabajador_nombre: d.trabajador_nombre,
+        trabajador_id: resolvedTrabajadorId,
+        trabajador_nombre: resolvedNombre,
         horas_normales: d.horas_normales,
         horas_extras: d.horas_extras,
         actividad: d.actividad,

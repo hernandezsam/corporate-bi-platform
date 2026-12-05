@@ -57,7 +57,7 @@ const NAV_ITEMS: { id: FrpTab; label: string; icon: typeof LayoutDashboard }[] =
   { id: "manual", label: "Manual de uso", icon: BookOpen },
 ];
 
-export default function SgFrpApp({ module }: RegisteredModuleProps) {
+export default function SgFrpApp({ module, profile }: RegisteredModuleProps) {
   const [activeTab, setActiveTab] = useState<FrpTab>("dashboard");
   const [selectedProyectoId, setSelectedProyectoId] = useState<string>("ALL");
   const [data, setData] = useState<FrpBootstrapData | null>(null);
@@ -384,6 +384,7 @@ export default function SgFrpApp({ module }: RegisteredModuleProps) {
             moduleId={module.id}
             data={data}
             selectedProyectoId={selectedProyectoId}
+            currentUser={profile}
             onRefresh={() => loadData(true)}
             onNotify={notify}
           />

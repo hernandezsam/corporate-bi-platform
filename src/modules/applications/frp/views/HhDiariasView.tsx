@@ -13,9 +13,11 @@ import {
   Save,
   Sliders,
   Trash2,
+  UserCheck,
   UserPlus,
   Users,
 } from "lucide-react";
+import type { Profile } from "@/types/database";
 import type {
   FrpBootstrapData,
   FrpHhPatron,
@@ -39,6 +41,7 @@ interface HhDiariasViewProps {
   moduleId: string;
   data: FrpBootstrapData;
   selectedProyectoId: string;
+  currentUser: Pick<Profile, "id" | "full_name" | "email" | "role">;
   onRefresh: () => Promise<void>;
   onNotify: (type: "success" | "error", text: string) => void;
 }
@@ -133,9 +136,16 @@ export function HhDiariasView({
   moduleId,
   data,
   selectedProyectoId,
+  currentUser,
   onRefresh,
   onNotify,
 }: HhDiariasViewProps) {
+  const canManageTeam =
+    currentUser.role === "ADMIN" || currentUser.role === "ORG_ADMIN";
+  const activeUserName =
+    currentUser.full_name.trim() || currentUser.email;
+  const activeUserLower = activeUserName.toLowerCase();
+
   const [subTab, setSubTab] = useState<HhSubTab>("grilla");
   const [inputMode, setInputMode] = useState<HhInputMode>("porcentaje");
 
@@ -225,42 +235,75 @@ export function HhDiariasView({
   const allWorkers = useMemo(() => {
     const map = new Map<
       string,
-      { id: string | null; nombre: string; cargo: string; activo: boolean }
+      {
+        id: string | null;
+        nombre: string;
+        cargo: string;
+        activo: boolean;
+        isCurrentUser: boolean;
+      }
     >();
+
+    // Asegura que el usuario activo siempre esté primero en la lista (aunque aún no esté en nómina)
+    const matchedActive = data.trabajadores.find(
+      (w) => w.nombre.trim().toLowerCase() === activeUserLower
+    );
+    map.set(activeUserLower, {
+      id: matchedActive?.id ?? null,
+      nombre: activeUserName,
+      cargo: matchedActive?.cargo || "Usuario activo",
+      activo: true,
+      isCurrentUser: true,
+    });
+
     for (const w of data.trabajadores) {
-      map.set(w.nombre, {
-        id: w.id,
-        nombre: w.nombre,
-        cargo: w.cargo,
-        activo: w.activo,
-      });
+      const key = w.nombre.trim().toLowerCase();
+      if (!map.has(key)) {
+        map.set(key, {
+          id: w.id,
+          nombre: w.nombre,
+          cargo: w.cargo,
+          activo: w.activo,
+          isCurrentUser: false,
+        });
+      }
     }
     for (const h of data.hhDiarias) {
-      if (!map.has(h.trabajador_nombre)) {
-        map.set(h.trabajador_nombre, {
+      const key = h.trabajador_nombre.trim().toLowerCase();
+      if (!map.has(key)) {
+        map.set(key, {
           id: h.trabajador_id,
           nombre: h.trabajador_nombre,
           cargo: "Especialista",
           activo: true,
+          isCurrentUser: false,
         });
       }
     }
-    return Array.from(map.values()).sort((a, b) =>
-      a.nombre.localeCompare(b.nombre)
-    );
-  }, [data.trabajadores, data.hhDiarias]);
+    return Array.from(map.values()).sort((a, b) => {
+      if (a.isCurrentUser && !b.isCurrentUser) return -1;
+      if (!a.isCurrentUser && b.isCurrentUser) return 1;
+      return a.nombre.localeCompare(b.nombre);
+    });
+  }, [data.trabajadores, data.hhDiarias, activeUserName, activeUserLower]);
 
-  const [selectedWorkers, setSelectedWorkers] = useState<string[]>([]);
+  const activeWorkerEntry = useMemo(
+    () => allWorkers.find((w) => w.isCurrentUser) ?? allWorkers[0],
+    [allWorkers]
+  );
+
+  // Por defecto se preselecciona únicamente al usuario activo para registrar sus HH al instante
+  const [selectedWorkers, setSelectedWorkers] = useState<string[]>([
+    activeUserName,
+  ]);
   const [workerPickerOpen, setWorkerPickerOpen] = useState(false);
   const [workerSearch, setWorkerSearch] = useState("");
 
   useEffect(() => {
-    if (selectedWorkers.length === 0 && allWorkers.length > 0) {
-      setSelectedWorkers(
-        allWorkers.filter((w) => w.activo).map((w) => w.nombre)
-      );
+    if (!canManageTeam) {
+      setSelectedWorkers([activeUserName]);
     }
-  }, [allWorkers, selectedWorkers.length]);
+  }, [canManageTeam, activeUserName]);
 
   const gridProyectos = useMemo(
     () =>
@@ -322,10 +365,14 @@ export function HhDiariasView({
 
     for (const h of data.hhDiarias) {
       if (h.fecha < desde || h.fecha > hasta) continue;
-      const nKey = `${h.trabajador_nombre}||${h.proyecto_id}||${h.fecha}`;
+      const canonicalName =
+        h.trabajador_nombre.trim().toLowerCase() === activeUserLower
+          ? activeUserName
+          : h.trabajador_nombre;
+      const nKey = `${canonicalName}||${h.proyecto_id}||${h.fecha}`;
       nextNormal[nKey] = (nextNormal[nKey] ?? 0) + h.horas_normales;
       if (h.horas_extras > 0) {
-        const eKey = `${h.trabajador_nombre}||${h.fecha}`;
+        const eKey = `${canonicalName}||${h.fecha}`;
         nextExtra[eKey] = (nextExtra[eKey] ?? 0) + h.horas_extras;
       }
     }
@@ -343,7 +390,7 @@ export function HhDiariasView({
     setPctCells(buildPctMapFromHours(nStr));
     setExtraCells(eStr);
     setDirtyGrid(false);
-  }, [data.hhDiarias, desde, hasta, buildPctMapFromHours]);
+  }, [data.hhDiarias, desde, hasta, buildPctMapFromHours, activeUserLower, activeUserName]);
 
   function switchInputMode(next: HhInputMode) {
     if (next === "porcentaje") {
@@ -428,8 +475,11 @@ export function HhDiariasView({
   }
 
   const activeGridWorkers = useMemo(
-    () => allWorkers.filter((w) => selectedWorkers.includes(w.nombre)),
-    [allWorkers, selectedWorkers]
+    () =>
+      canManageTeam
+        ? allWorkers.filter((w) => selectedWorkers.includes(w.nombre))
+        : allWorkers.filter((w) => w.isCurrentUser),
+    [allWorkers, selectedWorkers, canManageTeam]
   );
 
   async function handleSaveGrid() {
@@ -527,7 +577,16 @@ export function HhDiariasView({
         "Actividad",
       ],
       ...data.hhDiarias
-        .filter((h) => h.fecha >= desde && h.fecha <= hasta)
+        .filter((h) => {
+          const inDate = h.fecha >= desde && h.fecha <= hasta;
+          if (!inDate) return false;
+          if (!canManageTeam) {
+            return (
+              h.trabajador_nombre.trim().toLowerCase() === activeUserLower
+            );
+          }
+          return true;
+        })
         .map((h) => {
           const exp = patronForIsoDate(h.fecha);
           const pct =
@@ -574,8 +633,8 @@ export function HhDiariasView({
   const [hhForm, setHhForm] = useState({
     fecha: new Date().toISOString().slice(0, 10),
     proyecto_id: effectiveProjectId,
-    trabajador_id: data.trabajadores[0]?.id ?? "",
-    trabajador_nombre: data.trabajadores[0]?.nombre ?? "",
+    trabajador_id: activeWorkerEntry?.id ?? "",
+    trabajador_nombre: activeUserName,
     horas_normales: 9,
     horas_extras: 0,
     actividad: "",
@@ -664,9 +723,14 @@ export function HhDiariasView({
         body: JSON.stringify({
           action: "create_hh",
           ...hhForm,
+          trabajador_nombre: canManageTeam
+            ? hhForm.trabajador_nombre.trim() || activeUserName
+            : activeUserName,
           horas_normales: resolvedHours,
           proyecto_id: hhForm.proyecto_id || effectiveProjectId,
-          trabajador_id: hhForm.trabajador_id || null,
+          trabajador_id: canManageTeam
+            ? hhForm.trabajador_id || null
+            : activeWorkerEntry?.id ?? null,
         }),
       });
       setHhOpen(false);
@@ -721,9 +785,19 @@ export function HhDiariasView({
         const matchProy =
           selectedProyectoId === "ALL" || h.proyecto_id === selectedProyectoId;
         const matchDate = h.fecha >= desde && h.fecha <= hasta;
-        return matchProy && matchDate;
+        const matchUser =
+          canManageTeam ||
+          h.trabajador_nombre.trim().toLowerCase() === activeUserLower;
+        return matchProy && matchDate && matchUser;
       }),
-    [data.hhDiarias, selectedProyectoId, desde, hasta]
+    [
+      data.hhDiarias,
+      selectedProyectoId,
+      desde,
+      hasta,
+      canManageTeam,
+      activeUserLower,
+    ]
   );
 
   const proyMap = new Map(data.proyectos.map((p) => [p.id, p.codigo]));
@@ -733,6 +807,9 @@ export function HhDiariasView({
     0
   );
 
+  const isOnlyMeSelected =
+    selectedWorkers.length === 1 && selectedWorkers[0] === activeUserName;
+
   return (
     <div className="space-y-4">
       {/* Barra de controles */}
@@ -741,33 +818,47 @@ export function HhDiariasView({
           <div className="flex flex-wrap items-center gap-1.5">
             {(
               [
-                { id: "grilla", label: "Grilla HH", icon: Grid3X3 },
-                { id: "lista", label: "Lista diaria", icon: List },
+                { id: "grilla" as const, label: "Grilla HH", icon: Grid3X3, show: true },
+                { id: "lista" as const, label: "Lista diaria", icon: List, show: true },
                 {
-                  id: "trabajadores",
+                  id: "trabajadores" as const,
                   label: `Equipo (${data.trabajadores.length})`,
                   icon: Users,
+                  show: canManageTeam,
                 },
-                { id: "patron", label: "Patrón y jornada", icon: Sliders },
-              ] as const
-            ).map((t) => {
-              const Icon = t.icon;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setSubTab(t.id)}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                    subTab === t.id
-                      ? "bg-[#0D1B2A] text-white"
-                      : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  {t.label}
-                </button>
-              );
-            })}
+                {
+                  id: "patron" as const,
+                  label: "Patrón y jornada",
+                  icon: Sliders,
+                  show: true,
+                },
+              ]
+            )
+              .filter((t) => t.show)
+              .map((t) => {
+                const Icon = t.icon;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setSubTab(t.id)}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                      subTab === t.id
+                        ? "bg-[#0D1B2A] text-white"
+                        : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    {t.label}
+                  </button>
+                );
+              })}
+
+            <span className="ml-1 inline-flex items-center gap-1.5 rounded-full border border-[#159F91]/30 bg-[#EBF7F5] px-2.5 py-1 text-[11px] font-medium text-[#0D1B2A]">
+              <UserCheck className="h-3.5 w-3.5 text-[#159F91]" />
+              <span>Usuario activo:</span>
+              <strong className="text-[#0F7E73]">{activeUserName}</strong>
+            </span>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -801,16 +892,18 @@ export function HhDiariasView({
               </div>
             )}
 
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-8 text-xs"
-              onClick={openNewWorker}
-            >
-              <UserPlus className="h-3.5 w-3.5 text-[#159F91]" />
-              Nuevo integrante
-            </Button>
+            {canManageTeam && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8 text-xs"
+                onClick={openNewWorker}
+              >
+                <UserPlus className="h-3.5 w-3.5 text-[#159F91]" />
+                Nuevo integrante
+              </Button>
+            )}
             <Button
               type="button"
               variant="outline"
@@ -855,84 +948,131 @@ export function HhDiariasView({
               Incluir sábados y domingos
             </label>
 
-            {subTab === "grilla" && (
-              <div className="relative">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="h-8 text-xs"
-                  onClick={() => setWorkerPickerOpen((v) => !v)}
-                >
-                  Equipo: {selectedWorkers.length} / {allWorkers.length} ▾
-                </Button>
-                {workerPickerOpen && (
-                  <div className="absolute left-0 top-9 z-30 w-64 rounded-lg border border-slate-200 bg-white p-3 shadow-lg space-y-2">
-                    <Input
-                      placeholder="Buscar integrante..."
-                      value={workerSearch}
-                      onChange={(e) => setWorkerSearch(e.target.value)}
-                      className="h-8 text-xs"
-                    />
-                    <div className="flex gap-1.5">
+            {subTab === "grilla" && canManageTeam && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedWorkers([activeUserName])}
+                    className={`rounded-md px-2 py-1 font-semibold transition ${
+                      isOnlyMeSelected
+                        ? "bg-[#0D1B2A] text-white"
+                        : "text-slate-600 hover:text-[#0D1B2A]"
+                    }`}
+                  >
+                    Mis HH
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSelectedWorkers(
+                        allWorkers.filter((w) => w.activo).map((w) => w.nombre)
+                      )
+                    }
+                    className={`rounded-md px-2 py-1 font-semibold transition ${
+                      !isOnlyMeSelected && selectedWorkers.length > 1
+                        ? "bg-[#0D1B2A] text-white"
+                        : "text-slate-600 hover:text-[#0D1B2A]"
+                    }`}
+                  >
+                    Todo el equipo
+                  </button>
+                </div>
+
+                <div className="relative">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-8 text-xs"
+                    onClick={() => setWorkerPickerOpen((v) => !v)}
+                  >
+                    Equipo: {selectedWorkers.length} / {allWorkers.length} ▾
+                  </Button>
+                  {workerPickerOpen && (
+                    <div className="absolute left-0 top-9 z-30 w-64 rounded-lg border border-slate-200 bg-white p-3 shadow-lg space-y-2">
+                      <Input
+                        placeholder="Buscar integrante..."
+                        value={workerSearch}
+                        onChange={(e) => setWorkerSearch(e.target.value)}
+                        className="h-8 text-xs"
+                      />
+                      <div className="flex gap-1.5">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="h-7 flex-1 text-[11px]"
+                          onClick={() =>
+                            setSelectedWorkers([activeUserName])
+                          }
+                        >
+                          Solo yo
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="h-7 flex-1 text-[11px]"
+                          onClick={() =>
+                            setSelectedWorkers(allWorkers.map((w) => w.nombre))
+                          }
+                        >
+                          Todos
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="h-7 flex-1 text-[11px]"
+                          onClick={() => setSelectedWorkers([])}
+                        >
+                          Ninguno
+                        </Button>
+                      </div>
+                      <div className="max-h-44 space-y-1 overflow-y-auto">
+                        {allWorkers
+                          .filter((w) =>
+                            w.nombre
+                              .toLowerCase()
+                              .includes(workerSearch.trim().toLowerCase())
+                          )
+                          .map((w) => (
+                            <label
+                              key={w.nombre}
+                              className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-xs hover:bg-slate-50"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={selectedWorkers.includes(w.nombre)}
+                                onChange={(ev) =>
+                                  setSelectedWorkers((prev) =>
+                                    ev.target.checked
+                                      ? [...prev, w.nombre]
+                                      : prev.filter((n) => n !== w.nombre)
+                                  )
+                                }
+                              />
+                              <span className="truncate">{w.nombre}</span>
+                              {w.isCurrentUser && (
+                                <span className="ml-auto rounded bg-[#EBF7F5] px-1.5 py-0.5 text-[10px] font-semibold text-[#0F7E73]">
+                                  Tú
+                                </span>
+                              )}
+                            </label>
+                          ))}
+                      </div>
                       <Button
                         type="button"
                         size="sm"
-                        variant="outline"
-                        className="h-7 flex-1 text-[11px]"
-                        onClick={() =>
-                          setSelectedWorkers(allWorkers.map((w) => w.nombre))
-                        }
+                        className="h-7 w-full bg-[#0D1B2A] text-xs"
+                        onClick={() => setWorkerPickerOpen(false)}
                       >
-                        Todos
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        className="h-7 flex-1 text-[11px]"
-                        onClick={() => setSelectedWorkers([])}
-                      >
-                        Ninguno
+                        Listo
                       </Button>
                     </div>
-                    <div className="max-h-44 space-y-1 overflow-y-auto">
-                      {allWorkers
-                        .filter((w) =>
-                          w.nombre
-                            .toLowerCase()
-                            .includes(workerSearch.trim().toLowerCase())
-                        )
-                        .map((w) => (
-                          <label
-                            key={w.nombre}
-                            className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-xs hover:bg-slate-50"
-                          >
-                            <input
-                              type="checkbox"
-                              checked={selectedWorkers.includes(w.nombre)}
-                              onChange={(ev) =>
-                                setSelectedWorkers((prev) =>
-                                  ev.target.checked
-                                    ? [...prev, w.nombre]
-                                    : prev.filter((n) => n !== w.nombre)
-                                )
-                              }
-                            />
-                            <span className="truncate">{w.nombre}</span>
-                          </label>
-                        ))}
-                    </div>
-                    <Button
-                      type="button"
-                      size="sm"
-                      className="h-7 w-full bg-[#0D1B2A] text-xs"
-                      onClick={() => setWorkerPickerOpen(false)}
-                    >
-                      Listo
-                    </Button>
-                  </div>
-                )}
+                  )}
+                </div>
               </div>
             )}
 
@@ -1050,6 +1190,11 @@ export function HhDiariasView({
                           <tr key={w.nombre} className="hover:bg-slate-50/70">
                             <td className="px-4 py-2 font-medium text-[#0D1B2A]">
                               {w.nombre}
+                              {w.isCurrentUser && (
+                                <span className="ml-1.5 rounded bg-[#EBF7F5] px-1.5 py-0.5 text-[10px] font-semibold text-[#0F7E73]">
+                                  Tú
+                                </span>
+                              )}
                             </td>
                             {semanas.map((s) => (
                               <td
@@ -1144,6 +1289,11 @@ export function HhDiariasView({
                             <tr className="border-t-2 border-slate-300 bg-[#EBF7F5]/75">
                               <td className="sticky left-0 z-10 border-r border-slate-200 bg-[#EBF7F5] px-3 py-2 font-bold text-[#0D1B2A]">
                                 {w.nombre}
+                                {w.isCurrentUser && (
+                                  <span className="ml-1.5 rounded bg-[#159F91] px-1.5 py-0.5 text-[9px] font-semibold text-white">
+                                    Tú
+                                  </span>
+                                )}
                                 <span className="ml-1.5 text-[10px] font-normal text-slate-500">
                                   ({w.cargo})
                                 </span>
@@ -1353,15 +1503,14 @@ export function HhDiariasView({
               disabled={data.proyectos.length === 0}
               className="h-8 bg-[#0D1B2A] text-xs hover:bg-[#159F91]"
               onClick={() => {
-                const firstW = data.trabajadores[0];
                 const todayIso = new Date().toISOString().slice(0, 10);
                 setModalMode(inputMode);
                 setModalPct(100);
                 setHhForm({
                   fecha: todayIso,
                   proyecto_id: effectiveProjectId,
-                  trabajador_id: firstW?.id ?? "",
-                  trabajador_nombre: firstW?.nombre ?? "",
+                  trabajador_id: activeWorkerEntry?.id ?? "",
+                  trabajador_nombre: activeUserName,
                   horas_normales: patronForIsoDate(todayIso),
                   horas_extras: 0,
                   actividad: "",
@@ -1446,7 +1595,7 @@ export function HhDiariasView({
       {/* ================================================================= */}
       {/* SUB-VISTA 3: EQUIPO / NÓMINA                                      */}
       {/* ================================================================= */}
-      {subTab === "trabajadores" && (
+      {subTab === "trabajadores" && canManageTeam && (
         <Card className="border-slate-200/90 overflow-hidden">
           <CardHeader className="py-3">
             <CardTitle className="text-sm font-semibold text-[#0D1B2A]">
@@ -1540,65 +1689,72 @@ export function HhDiariasView({
                   validar la grilla.
                 </p>
 
-                <div className="flex flex-wrap gap-1.5">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="h-7 text-[11px]"
-                    onClick={() =>
-                      setPatron({
-                        lunes: 9,
-                        martes: 9,
-                        miercoles: 9,
-                        jueves: 9,
-                        viernes: 8,
-                        sabado: 0,
-                        domingo: 0,
-                      })
-                    }
-                  >
-                    44h (L–J 9h · V 8h)
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="h-7 text-[11px]"
-                    onClick={() =>
-                      setPatron({
-                        lunes: 8,
-                        martes: 8,
-                        miercoles: 8,
-                        jueves: 8,
-                        viernes: 8,
-                        sabado: 0,
-                        domingo: 0,
-                      })
-                    }
-                  >
-                    40h (L–V 8h)
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="h-7 text-[11px]"
-                    onClick={() =>
-                      setPatron({
-                        lunes: 9,
-                        martes: 9,
-                        miercoles: 9,
-                        jueves: 9,
-                        viernes: 9,
-                        sabado: 0,
-                        domingo: 0,
-                      })
-                    }
-                  >
-                    45h (L–V 9h)
-                  </Button>
-                </div>
+                {canManageTeam ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 text-[11px]"
+                      onClick={() =>
+                        setPatron({
+                          lunes: 9,
+                          martes: 9,
+                          miercoles: 9,
+                          jueves: 9,
+                          viernes: 8,
+                          sabado: 0,
+                          domingo: 0,
+                        })
+                      }
+                    >
+                      44h (L–J 9h · V 8h)
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 text-[11px]"
+                      onClick={() =>
+                        setPatron({
+                          lunes: 8,
+                          martes: 8,
+                          miercoles: 8,
+                          jueves: 8,
+                          viernes: 8,
+                          sabado: 0,
+                          domingo: 0,
+                        })
+                      }
+                    >
+                      40h (L–V 8h)
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 text-[11px]"
+                      onClick={() =>
+                        setPatron({
+                          lunes: 9,
+                          martes: 9,
+                          miercoles: 9,
+                          jueves: 9,
+                          viernes: 9,
+                          sabado: 0,
+                          domingo: 0,
+                        })
+                      }
+                    >
+                      45h (L–V 9h)
+                    </Button>
+                  </div>
+                ) : (
+                  <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
+                    Este patrón es configurado por el administrador de tu
+                    empresa y se aplica automáticamente a tu registro de HH.
+                  </p>
+                )}
 
                 <div className="space-y-2">
                   {(
@@ -1633,6 +1789,7 @@ export function HhDiariasView({
                           min={0}
                           max={24}
                           step="0.5"
+                          disabled={!canManageTeam}
                           value={patron[day.key]}
                           onChange={(e) =>
                             setPatron((prev) => ({
@@ -1643,7 +1800,7 @@ export function HhDiariasView({
                               ),
                             }))
                           }
-                          className="h-8 w-20 text-right font-mono text-xs"
+                          className="h-8 w-20 text-right font-mono text-xs disabled:opacity-75"
                         />
                         <span className="w-6 text-[11px] text-slate-400">
                           HH
@@ -1653,18 +1810,20 @@ export function HhDiariasView({
                   ))}
                 </div>
 
-                <Button
-                  type="submit"
-                  disabled={savingPatron}
-                  className="w-full bg-[#0D1B2A] hover:bg-[#159F91]"
-                >
-                  {savingPatron ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Save className="h-4 w-4" />
-                  )}
-                  Guardar patrón semanal
-                </Button>
+                {canManageTeam && (
+                  <Button
+                    type="submit"
+                    disabled={savingPatron}
+                    className="w-full bg-[#0D1B2A] hover:bg-[#159F91]"
+                  >
+                    {savingPatron ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Save className="h-4 w-4" />
+                    )}
+                    Guardar patrón semanal
+                  </Button>
+                )}
               </form>
             </CardContent>
           </Card>
@@ -1706,19 +1865,25 @@ export function HhDiariasView({
                           {formatNum(ejec)}
                         </td>
                         <td className="px-3 py-2 text-right">
-                          <input
-                            type="number"
-                            min={0}
-                            defaultValue={p.hh_presupuestadas}
-                            key={`${p.id}-${p.hh_presupuestadas}`}
-                            onBlur={(ev) => {
-                              const nextVal = Number(ev.target.value) || 0;
-                              if (nextVal !== p.hh_presupuestadas) {
-                                handleUpdateProjectHhBudget(p.id, nextVal);
-                              }
-                            }}
-                            className="h-7 w-24 rounded border border-slate-200 px-2 text-right font-mono text-xs"
-                          />
+                          {canManageTeam ? (
+                            <input
+                              type="number"
+                              min={0}
+                              defaultValue={p.hh_presupuestadas}
+                              key={`${p.id}-${p.hh_presupuestadas}`}
+                              onBlur={(ev) => {
+                                const nextVal = Number(ev.target.value) || 0;
+                                if (nextVal !== p.hh_presupuestadas) {
+                                  handleUpdateProjectHhBudget(p.id, nextVal);
+                                }
+                              }}
+                              className="h-7 w-24 rounded border border-slate-200 px-2 text-right font-mono text-xs"
+                            />
+                          ) : (
+                            <span className="font-mono text-slate-700">
+                              {formatNum(p.hh_presupuestadas)}
+                            </span>
+                          )}
                         </td>
                         <td className="px-4 py-2 text-right font-mono font-semibold">
                           <span
@@ -1790,26 +1955,43 @@ export function HhDiariasView({
 
             <div className="space-y-1">
               <Label>Integrante *</Label>
-              <Input
-                required
-                list="frp-workers-datalist"
-                value={hhForm.trabajador_nombre}
-                onChange={(e) => {
-                  const found = data.trabajadores.find(
-                    (t) => t.nombre === e.target.value
-                  );
-                  setHhForm((prev) => ({
-                    ...prev,
-                    trabajador_nombre: e.target.value,
-                    trabajador_id: found?.id ?? "",
-                  }));
-                }}
-              />
-              <datalist id="frp-workers-datalist">
-                {data.trabajadores.map((t) => (
-                  <option key={t.id} value={t.nombre} />
-                ))}
-              </datalist>
+              {canManageTeam ? (
+                <>
+                  <Input
+                    required
+                    list="frp-workers-datalist"
+                    value={hhForm.trabajador_nombre}
+                    onChange={(e) => {
+                      const found = allWorkers.find(
+                        (t) =>
+                          t.nombre.trim().toLowerCase() ===
+                          e.target.value.trim().toLowerCase()
+                      );
+                      setHhForm((prev) => ({
+                        ...prev,
+                        trabajador_nombre: e.target.value,
+                        trabajador_id: found?.id ?? "",
+                      }));
+                    }}
+                  />
+                  <datalist id="frp-workers-datalist">
+                    {allWorkers.map((t) => (
+                      <option key={t.nombre} value={t.nombre} />
+                    ))}
+                  </datalist>
+                </>
+              ) : (
+                <>
+                  <Input
+                    readOnly
+                    value={activeUserName}
+                    className="bg-slate-50 font-medium text-[#0D1B2A]"
+                  />
+                  <p className="text-[11px] text-[#0F7E73]">
+                    Registrado automáticamente con tu usuario activo.
+                  </p>
+                </>
+              )}
             </div>
 
             <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
