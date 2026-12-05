@@ -11,6 +11,8 @@ import {
   Search,
 } from "lucide-react";
 import type {
+  InventoryLotItem,
+  InventoryMovementItem,
   JumpsellerBootstrapData,
   JumpsellerProductWithVariants,
 } from "@/types/jumpseller";
@@ -49,6 +51,10 @@ export function ProductosCatalogView({
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [selectedProduct, setSelectedProduct] =
     useState<JumpsellerProductWithVariants | null>(null);
+  const [selectedLots, setSelectedLots] = useState<InventoryLotItem[]>([]);
+  const [selectedMovements, setSelectedMovements] = useState<
+    InventoryMovementItem[]
+  >([]);
 
   const currency = bootstrap.store.currency || "CLP";
 
@@ -88,8 +94,12 @@ export function ProductosCatalogView({
     try {
       const res = await jumpsellerFetch<{
         product: JumpsellerProductWithVariants;
+        lots?: InventoryLotItem[];
+        movements?: InventoryMovementItem[];
       }>(moduleId, `/api/jumpseller/products/${productId}`);
       setSelectedProduct(res.product);
+      setSelectedLots(res.lots ?? []);
+      setSelectedMovements(res.movements ?? []);
     } catch (err) {
       onNotify(
         "error",
@@ -103,6 +113,8 @@ export function ProductosCatalogView({
       <ProductDetailView
         moduleId={moduleId}
         product={selectedProduct}
+        lots={selectedLots}
+        movements={selectedMovements}
         currency={currency}
         storeUrl={bootstrap.store.store_url}
         canEditCorporate={bootstrap.currentUser.permissions.canManageInventory}

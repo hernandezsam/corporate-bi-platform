@@ -209,19 +209,22 @@ export function DashboardOverviewView({
         </Card>
       </div>
 
-      {/* Alertas rápidas de stock */}
-      <div className="grid gap-3 sm:grid-cols-3">
+      {/* Alertas rápidas de stock, lotes y movimientos */}
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <button
           type="button"
-          onClick={() => onNavigate("productos")}
+          onClick={() => onNavigate("inventario")}
           className="flex items-center justify-between rounded-xl border border-red-200/80 bg-red-50/60 p-4 text-left transition hover:bg-red-50"
         >
           <div>
             <p className="text-xs font-semibold text-red-700">
-              Variantes sin stock
+              Sin stock / Bajo mínimo
             </p>
             <p className="mt-1 text-2xl font-bold text-red-800">
-              {formatQty(kpis.out_of_stock_variants)}
+              {formatQty(kpis.out_of_stock_variants)}{" "}
+              <span className="text-sm font-semibold text-amber-700">
+                / {formatQty(kpis.low_stock_variants)}
+              </span>
             </p>
           </div>
           <ShieldAlert className="h-7 w-7 text-red-500" />
@@ -229,15 +232,18 @@ export function DashboardOverviewView({
 
         <button
           type="button"
-          onClick={() => onNavigate("productos")}
+          onClick={() => onNavigate("lotes")}
           className="flex items-center justify-between rounded-xl border border-amber-200/80 bg-amber-50/60 p-4 text-left transition hover:bg-amber-50"
         >
           <div>
             <p className="text-xs font-semibold text-amber-800">
-              Bajo stock mínimo
+              Lotes por vencer / Vencidos
             </p>
             <p className="mt-1 text-2xl font-bold text-amber-900">
-              {formatQty(kpis.low_stock_variants)}
+              {formatQty(kpis.expiring_soon_lots)}{" "}
+              <span className="text-sm font-semibold text-red-700">
+                / {formatQty(kpis.expired_lots)}
+              </span>
             </p>
           </div>
           <AlertTriangle className="h-7 w-7 text-amber-500" />
@@ -245,18 +251,37 @@ export function DashboardOverviewView({
 
         <button
           type="button"
-          onClick={() => onNavigate("productos")}
+          onClick={() => onNavigate("alertas")}
           className="flex items-center justify-between rounded-xl border border-slate-200 bg-white p-4 text-left transition hover:bg-slate-50"
         >
           <div>
             <p className="text-xs font-semibold text-slate-600">
-              Diferencias Físico vs Jumpseller
+              Alertas activas · Dif. JS
             </p>
             <p className="mt-1 text-2xl font-bold text-[#0D1B2A]">
-              {formatQty(kpis.stock_diff_variants)}
+              {formatQty(kpis.open_alerts_count)}{" "}
+              <span className="text-xs font-medium text-slate-500">
+                ({formatQty(kpis.stock_diff_variants)} dif.)
+              </span>
             </p>
           </div>
           <CheckCircle2 className="h-7 w-7 text-[#159F91]" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigate("movimientos")}
+          className="flex items-center justify-between rounded-xl border border-slate-200 bg-white p-4 text-left transition hover:bg-slate-50"
+        >
+          <div>
+            <p className="text-xs font-semibold text-slate-600">
+              Movimientos Kardex (30d)
+            </p>
+            <p className="mt-1 text-2xl font-bold text-[#0F7E73]">
+              {formatQty(kpis.movements_30d_count)}
+            </p>
+          </div>
+          <Clock className="h-7 w-7 text-[#0D1B2A]" />
         </button>
       </div>
 

@@ -14,9 +14,13 @@ import {
   Package,
   ShoppingBag,
 } from "lucide-react";
-import type {
-  JumpsellerProductWithVariants,
-  JumpsellerVariant,
+import {
+  LOT_STATUS_LABELS,
+  MOVEMENT_TYPE_LABELS,
+  type InventoryLotItem,
+  type InventoryMovementItem,
+  type JumpsellerProductWithVariants,
+  type JumpsellerVariant,
 } from "@/types/jumpseller";
 import {
   formatDateTime,
@@ -32,6 +36,8 @@ import { Input } from "@/components/ui/input";
 interface ProductDetailViewProps {
   moduleId: string;
   product: JumpsellerProductWithVariants;
+  lots: InventoryLotItem[];
+  movements: InventoryMovementItem[];
   currency: string;
   storeUrl: string;
   canEditCorporate: boolean;
@@ -51,6 +57,8 @@ type DetailTab =
 export function ProductDetailView({
   moduleId,
   product,
+  lots,
+  movements,
   currency,
   storeUrl,
   canEditCorporate,
@@ -548,40 +556,150 @@ export function ProductDetailView({
         </div>
       )}
 
-      {/* TABS 3, 4, 5: PREPARADAS PARA FASES 3 y 4 */}
+      {/* TAB 3: LOTES Y VENCIMIENTOS (DATOS REALES FASE 3) */}
       {tab === "lotes" && (
-        <Card className="border-dashed border-slate-300">
-          <CardContent className="py-10 text-center space-y-2">
-            <CalendarClock className="mx-auto h-8 w-8 text-[#159F91]" />
-            <h4 className="text-sm font-bold text-[#0D1B2A]">
-              Trazabilidad de Lotes y Vencimientos (FEFO) — Fase 3
-            </h4>
-            <p className="mx-auto max-w-lg text-xs text-slate-500">
-              Este producto tiene{" "}
-              <strong>
-                {product.variants.filter((v) => v.track_lots).length} de{" "}
-                {product.variants.length}
-              </strong>{" "}
-              variantes habilitadas para control de lotes. En Fase 3 aquí verás
-              sus lotes activos, fechas de vencimiento, alertas y orden de
-              salida FEFO.
-            </p>
+        <Card className="border-slate-200/90 overflow-hidden">
+          <CardHeader className="py-3 border-b border-slate-100">
+            <CardTitle className="text-sm font-semibold text-[#0D1B2A]">
+              Lotes y Vencimientos FEFO ({lots.length})
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="p-0 overflow-x-auto">
+            {lots.length === 0 ? (
+              <p className="py-10 text-center text-xs text-slate-400">
+                Sin lotes registrados aún para este producto. Registra un ingreso
+                en la sección Inventario.
+              </p>
+            ) : (
+              <table className="w-full min-w-[740px] text-left text-xs">
+                <thead className="bg-slate-50 text-[11px] font-semibold text-slate-600">
+                  <tr>
+                    <th className="px-4 py-2.5">Lote</th>
+                    <th className="px-3 py-2.5">Variante / SKU</th>
+                    <th className="px-3 py-2.5">Ubicación</th>
+                    <th className="px-3 py-2.5">Vencimiento</th>
+                    <th className="px-3 py-2.5 text-right text-[#0F7E73]">
+                      Disponible
+                    </th>
+                    <th className="px-3 py-2.5 text-right text-amber-700">
+                      Reservado
+                    </th>
+                    <th className="px-3 py-2.5 text-right text-red-600">
+                      Bloqueado
+                    </th>
+                    <th className="px-4 py-2.5">Estado</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {lots.map((l) => (
+                    <tr key={l.id} className="hover:bg-slate-50/70">
+                      <td className="px-4 py-2 font-mono font-bold text-[#0D1B2A]">
+                        {l.lot_code}
+                      </td>
+                      <td className="px-3 py-2 text-slate-600">
+                        {l.variant_sku || l.variant_option}
+                      </td>
+                      <td className="px-3 py-2 text-slate-600">
+                        {l.location_name}
+                      </td>
+                      <td className="px-3 py-2 font-mono">
+                        {l.expiration_date ?? "Sin venc."}
+                      </td>
+                      <td className="px-3 py-2 text-right font-mono font-bold text-[#0F7E73]">
+                        {formatQty(l.available_qty)}
+                      </td>
+                      <td className="px-3 py-2 text-right font-mono text-amber-700">
+                        {formatQty(l.reserved_qty)}
+                      </td>
+                      <td className="px-3 py-2 text-right font-mono text-red-600">
+                        {formatQty(l.blocked_qty)}
+                      </td>
+                      <td className="px-4 py-2">
+                        <Badge variant="outline" className="text-[10px]">
+                          {LOT_STATUS_LABELS[l.status] || l.status}
+                        </Badge>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
           </CardContent>
         </Card>
       )}
 
+      {/* TAB 4: HISTORIAL DE MOVIMIENTOS / KARDEX (DATOS REALES FASE 3) */}
       {tab === "movimientos" && (
-        <Card className="border-dashed border-slate-300">
-          <CardContent className="py-10 text-center space-y-2">
-            <History className="mx-auto h-8 w-8 text-[#0D1B2A]" />
-            <h4 className="text-sm font-bold text-[#0D1B2A]">
-              Kardex e Historial Inmutable de Movimientos — Fase 3
-            </h4>
-            <p className="mx-auto max-w-lg text-xs text-slate-500">
-              En Fase 3 se registrará aquí cada ingreso, salida, ajuste, merma,
-              transferencia y conteo físico por SKU con usuario responsable,
-              lote y saldo anterior/posterior.
-            </p>
+        <Card className="border-slate-200/90 overflow-hidden">
+          <CardHeader className="py-3 border-b border-slate-100">
+            <CardTitle className="text-sm font-semibold text-[#0D1B2A]">
+              Kardex de Movimientos del Producto ({movements.length})
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="p-0 overflow-x-auto">
+            {movements.length === 0 ? (
+              <p className="py-10 text-center text-xs text-slate-400">
+                Sin movimientos registrados todavía para las variantes de este
+                producto.
+              </p>
+            ) : (
+              <table className="w-full min-w-[740px] text-left text-xs">
+                <thead className="bg-slate-50 text-[11px] font-semibold text-slate-600">
+                  <tr>
+                    <th className="px-4 py-2.5">Fecha</th>
+                    <th className="px-3 py-2.5">Variante / SKU</th>
+                    <th className="px-3 py-2.5">Tipo</th>
+                    <th className="px-3 py-2.5">Lote</th>
+                    <th className="px-3 py-2.5 text-right">Variación</th>
+                    <th className="px-3 py-2.5 text-right">Ant → Post</th>
+                    <th className="px-4 py-2.5">Motivo / Doc.</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {movements.map((m) => (
+                    <tr key={m.id} className="hover:bg-slate-50/70">
+                      <td className="px-4 py-2 font-mono text-[11px] text-slate-500">
+                        {formatDateTime(m.created_at)}
+                      </td>
+                      <td className="px-3 py-2 font-mono text-slate-700">
+                        {m.variant_sku || m.variant_option}
+                      </td>
+                      <td className="px-3 py-2">
+                        <Badge variant="outline" className="text-[10px]">
+                          {MOVEMENT_TYPE_LABELS[m.movement_type] ||
+                            m.movement_type}
+                        </Badge>
+                      </td>
+                      <td className="px-3 py-2 font-mono text-slate-600">
+                        {m.lot_code || "—"}
+                      </td>
+                      <td
+                        className={`px-3 py-2 text-right font-mono font-bold ${
+                          m.signed_delta > 0
+                            ? "text-emerald-700"
+                            : m.signed_delta < 0
+                              ? "text-red-600"
+                              : "text-slate-500"
+                        }`}
+                      >
+                        {m.signed_delta > 0 ? "+" : ""}
+                        {formatQty(m.signed_delta)}
+                      </td>
+                      <td className="px-3 py-2 text-right font-mono text-slate-600">
+                        {formatQty(m.previous_stock)} →{" "}
+                        <strong className="text-[#0D1B2A]">
+                          {formatQty(m.new_stock)}
+                        </strong>
+                      </td>
+                      <td className="px-4 py-2 text-slate-600">
+                        {m.reason || "—"}
+                        {m.reference_document ? ` · ${m.reference_document}` : ""}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
           </CardContent>
         </Card>
       )}

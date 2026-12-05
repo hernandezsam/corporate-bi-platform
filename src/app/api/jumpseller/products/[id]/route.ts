@@ -69,14 +69,30 @@ export async function GET(request: Request, context: RouteContext) {
   ]);
 
   const variantIds = (varRows ?? []).map((v) => String(v.id));
-  const { data: balRows } =
+  const [balRes, lotsRes, movRes] =
     variantIds.length > 0
-      ? await supabase
-          .from("inventory_balances")
-          .select("*")
-          .eq("organization_id", orgId)
-          .in("variant_id", variantIds)
-      : { data: [] };
+      ? await Promise.all([
+          supabase
+            .from("inventory_balances")
+            .select("*")
+            .eq("organization_id", orgId)
+            .in("variant_id", variantIds),
+          supabase
+            .from("inventory_lots")
+            .select("*")
+            .eq("organization_id", orgId)
+            .in("variant_id", variantIds)
+            .order("expiration_date", { ascending: true, nullsFirst: false }),
+          supabase
+            .from("inventory_movements")
+            .select("*")
+            .eq("organization_id", orgId)
+            .in("variant_id", variantIds)
+            .order("created_at", { ascending: false })
+            .limit(100),
+        ])
+      : [{ data: [] }, { data: [] }, { data: [] }];
+  const balRows = balRes.data;
 
   const locMap = new Map(
     (locRows ?? []).map((l) => [
@@ -213,7 +229,108 @@ export async function GET(request: Request, context: RouteContext) {
     },
   };
 
-  return NextResponse.json({ product });
+  const varLookup = new Map(
+    variants.map((v) => [
+      v.id,
+      { sku: v.sku, option: v.option_summary, cost: v.cost },
+    ])
+  );
+  const lotCodeMap = new Map(
+    (lotsRes.data ?? []).map((l) => [String(l.id), String(l.lot_code)])
+  );
+
+  const productLots = (lotsRes.data ?? []).map((l) => {
+    const vInfo = varLookup.get(String(l.variant_id));
+    const loc = locMap.get(String(l.location_id));
+    const exp = l.expiration_date ? String(l.expiration_date) : null;
+    let daysToExpiry: number | null = null;
+    if (exp) {
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const d = new Date(`${exp}T00:00:00`);
+      if (!Number.isNaN(d.getTime())) {
+        daysToExpiry = Math.round((d.getTime() - today.getTime()) / 86_400_000);
+      }
+    }
+    const avail = Number(l.available_qty ?? 0);
+    const resv = Number(l.reserved_qty ?? 0);
+    const blkd = Number(l.blocked_qty ?? 0);
+    const unitCost =
+      l.unit_cost !== null ? Number(l.unit_cost) : vInfo?.cost ?? null;
+
+    return {
+      id: String(l.id),
+      organization_id: String(l.organization_id),
+      variant_id: String(l.variant_id),
+      location_id: String(l.location_id),
+      product_id: String(base.id),
+      product_name: String(base.name),
+      variant_sku: vInfo?.sku ?? "",
+      variant_option: vInfo?.option ?? "Estándar",
+      location_name: loc?.name ?? "Bodega Principal",
+      lot_code: String(l.lot_code),
+      received_date: String(l.received_date),
+      manufactured_date: l.manufactured_date
+        ? String(l.manufactured_date)
+        : null,
+      expiration_date: exp,
+      days_to_expiry: daysToExpiry,
+      received_qty: Number(l.received_qty ?? 0),
+      available_qty: avail,
+      reserved_qty: resv,
+      blocked_qty: blkd,
+      unit_cost: unitCost,
+      risk_value:
+        unitCost !== null
+          ? Math.round((avail + resv + blkd) * unitCost * 100) / 100
+          : 0,
+      supplier_name: String(l.supplier_name ?? ""),
+      purchase_document_ref: String(l.purchase_document_ref ?? ""),
+      manual_status: l.manual_status ?? null,
+      status: String(l.status),
+      created_by_name: "",
+      notes: String(l.notes ?? ""),
+      created_at: String(l.created_at),
+    };
+  });
+
+  const productMovements = (movRes.data ?? []).map((m) => {
+    const vInfo = varLookup.get(String(m.variant_id));
+    const loc = locMap.get(String(m.location_id));
+    return {
+      id: String(m.id),
+      organization_id: String(m.organization_id),
+      variant_id: String(m.variant_id),
+      location_id: String(m.location_id),
+      lot_id: m.lot_id ? String(m.lot_id) : null,
+      lot_code: m.lot_id ? lotCodeMap.get(String(m.lot_id)) ?? null : null,
+      product_id: String(base.id),
+      product_name: String(base.name),
+      variant_sku: vInfo?.sku ?? "",
+      variant_option: vInfo?.option ?? "Estándar",
+      location_name: loc?.name ?? "Bodega Principal",
+      movement_type: String(m.movement_type),
+      quantity: Number(m.quantity ?? 0),
+      signed_delta: Number(m.signed_delta ?? 0),
+      previous_stock: Number(m.previous_stock ?? 0),
+      new_stock: Number(m.new_stock ?? 0),
+      unit_cost: m.unit_cost !== null ? Number(m.unit_cost) : null,
+      reason: String(m.reason ?? ""),
+      reference_type: String(m.reference_type ?? ""),
+      reference_id: String(m.reference_id ?? ""),
+      reference_document: String(m.reference_document ?? ""),
+      supplier_name: String(m.supplier_name ?? ""),
+      created_by_name: "",
+      notes: String(m.notes ?? ""),
+      created_at: String(m.created_at),
+    };
+  });
+
+  return NextResponse.json({
+    product,
+    lots: productLots,
+    movements: productMovements,
+  });
 }
 
 export async function PATCH(request: Request, context: RouteContext) {

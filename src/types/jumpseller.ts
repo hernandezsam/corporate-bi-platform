@@ -232,6 +232,11 @@ export interface JumpsellerBootstrapData {
     stock_diff_variants: number;
     inventory_value_cost: number;
     inventory_value_sale: number;
+    expiring_soon_lots: number;
+    expired_lots: number;
+    open_alerts_count: number;
+    movements_30d_count: number;
+    expiring_value_at_risk: number;
   };
   categories: string[];
   recentSyncLogs: JumpsellerSyncLog[];
@@ -257,4 +262,190 @@ export interface JumpsellerConnectionTestResult {
     items: { id: number; name: string }[];
   };
   error?: string;
+}
+
+// ==============================================================================
+// FASE 3: INVENTARIO, LOTES FEFO, KARDEX INMUTABLE Y ALERTAS
+// ==============================================================================
+
+export type InventoryLotStatus =
+  | "available"
+  | "expiring_soon"
+  | "expired"
+  | "depleted"
+  | "blocked"
+  | "quarantine";
+
+export const LOT_STATUS_LABELS: Record<InventoryLotStatus, string> = {
+  available: "Disponible",
+  expiring_soon: "Próximo a vencer",
+  expired: "Vencido",
+  depleted: "Agotado",
+  blocked: "Bloqueado",
+  quarantine: "En cuarentena",
+};
+
+export type InventoryMovementType =
+  | "inbound"
+  | "outbound"
+  | "adjustment_pos"
+  | "adjustment_neg"
+  | "shrinkage"
+  | "damage"
+  | "return_in"
+  | "transfer_in"
+  | "transfer_out"
+  | "physical_count"
+  | "order_fulfillment"
+  | "order_restock"
+  | "lot_block"
+  | "lot_unblock";
+
+export const MOVEMENT_TYPE_LABELS: Record<InventoryMovementType, string> = {
+  inbound: "Ingreso",
+  outbound: "Salida / Despacho",
+  adjustment_pos: "Ajuste (+)",
+  adjustment_neg: "Ajuste (−)",
+  shrinkage: "Merma",
+  damage: "Producto dañado",
+  return_in: "Devolución",
+  transfer_in: "Transferencia entrada",
+  transfer_out: "Transferencia salida",
+  physical_count: "Conteo físico",
+  order_fulfillment: "Despacho pedido",
+  order_restock: "Restitución pedido",
+  lot_block: "Bloqueo / Cuarentena",
+  lot_unblock: "Liberación lote",
+};
+
+export type InventoryAlertType =
+  | "low_stock"
+  | "out_of_stock"
+  | "lot_expiring"
+  | "lot_expired"
+  | "stock_diff"
+  | "pending_order"
+  | "pending_receipt"
+  | "sync_error"
+  | "irregular_movement";
+
+export const ALERT_TYPE_LABELS: Record<InventoryAlertType, string> = {
+  low_stock: "Stock bajo mínimo",
+  out_of_stock: "Producto agotado",
+  lot_expiring: "Lote próximo a vencer",
+  lot_expired: "Lote vencido",
+  stock_diff: "Diferencia Físico vs Jumpseller",
+  pending_order: "Pedido pendiente",
+  pending_receipt: "Recepción pendiente",
+  sync_error: "Error sincronización",
+  irregular_movement: "Movimiento irregular",
+};
+
+export interface InventoryLotItem {
+  id: string;
+  organization_id: string;
+  variant_id: string;
+  location_id: string;
+  product_id: string;
+  product_name: string;
+  variant_sku: string;
+  variant_option: string;
+  location_name: string;
+  lot_code: string;
+  received_date: string;
+  manufactured_date: string | null;
+  expiration_date: string | null;
+  days_to_expiry: number | null;
+  received_qty: number;
+  available_qty: number;
+  reserved_qty: number;
+  blocked_qty: number;
+  unit_cost: number | null;
+  risk_value: number;
+  supplier_name: string;
+  purchase_document_ref: string;
+  manual_status: "blocked" | "quarantine" | null;
+  status: InventoryLotStatus;
+  created_by_name: string;
+  notes: string;
+  created_at: string;
+}
+
+export interface InventoryMovementItem {
+  id: string;
+  organization_id: string;
+  variant_id: string;
+  location_id: string;
+  lot_id: string | null;
+  lot_code: string | null;
+  product_id: string;
+  product_name: string;
+  variant_sku: string;
+  variant_option: string;
+  location_name: string;
+  movement_type: InventoryMovementType;
+  quantity: number;
+  signed_delta: number;
+  previous_stock: number;
+  new_stock: number;
+  unit_cost: number | null;
+  reason: string;
+  reference_type: string;
+  reference_id: string;
+  reference_document: string;
+  supplier_name: string;
+  created_by_name: string;
+  notes: string;
+  created_at: string;
+}
+
+export interface InventoryStockRow {
+  variant_id: string;
+  product_id: string;
+  product_name: string;
+  category_name: string;
+  variant_sku: string;
+  variant_option: string;
+  location_id: string;
+  location_name: string;
+  price: number;
+  cost: number | null;
+  min_stock: number;
+  track_lots: boolean;
+  physical_qty: number;
+  reserved_qty: number;
+  blocked_qty: number;
+  available_qty: number;
+  published_qty: number;
+  stock_diff: number;
+  next_expiration_date: string | null;
+  active_lots_count: number;
+}
+
+export interface FefoSuggestionItem {
+  lot_id: string;
+  lot_code: string;
+  location_name: string;
+  expiration_date: string | null;
+  days_to_expiry: number | null;
+  available_qty: number;
+  suggested_take: number;
+  status: InventoryLotStatus;
+}
+
+export interface InventoryAlertItem {
+  id: string;
+  organization_id: string;
+  alert_type: InventoryAlertType;
+  severity: "info" | "warning" | "critical";
+  variant_id: string | null;
+  location_id: string | null;
+  lot_id: string | null;
+  title: string;
+  message: string;
+  status: "open" | "acknowledged" | "resolved";
+  created_at: string;
+  updated_at: string;
+  acknowledged_at: string | null;
+  resolved_at: string | null;
 }

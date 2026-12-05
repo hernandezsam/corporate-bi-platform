@@ -29,6 +29,10 @@ import {
 import { jumpsellerFetch } from "./jumpseller-client";
 import { DashboardOverviewView } from "./views/DashboardOverviewView";
 import { ProductosCatalogView } from "./views/ProductosCatalogView";
+import { InventarioView } from "./views/InventarioView";
+import { LotesVencimientosView } from "./views/LotesVencimientosView";
+import { MovimientosKardexView } from "./views/MovimientosKardexView";
+import { AlertasView } from "./views/AlertasView";
 import { ConfiguracionView } from "./views/ConfiguracionView";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -57,30 +61,9 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
   { id: "productos", label: "Productos", icon: Package },
-  {
-    id: "inventario",
-    label: "Inventario",
-    icon: Boxes,
-    phaseBadge: "Fase 3",
-    phaseDesc:
-      "Ingresos, salidas, ajustes positivos/negativos, mermas, productos dañados, devoluciones, inventarios físicos y transferencias entre ubicaciones con transacciones atómicas.",
-  },
-  {
-    id: "lotes",
-    label: "Lotes y vencimientos",
-    icon: CalendarClock,
-    phaseBadge: "Fase 3",
-    phaseDesc:
-      "Gestión de lotes por variante/SKU, estados automáticos (Disponible, Próximo a vencer, Vencido, Agotado, Bloqueado, Cuarentena) y motor FEFO (First Expired, First Out).",
-  },
-  {
-    id: "movimientos",
-    label: "Movimientos",
-    icon: ArrowLeftRight,
-    phaseBadge: "Fase 3",
-    phaseDesc:
-      "Kardex corporativo inalterable con saldo anterior/posterior, usuario responsable, motivo, documento de referencia y lote asociado.",
-  },
+  { id: "inventario", label: "Inventario", icon: Boxes },
+  { id: "lotes", label: "Lotes y vencimientos", icon: CalendarClock },
+  { id: "movimientos", label: "Movimientos", icon: ArrowLeftRight },
   {
     id: "compras",
     label: "Compras",
@@ -105,14 +88,7 @@ const NAV_ITEMS: NavItem[] = [
     phaseDesc:
       "Sincronización de pedidos desde Jumpseller, webhooks HMAC SHA-256 en tiempo real, reservas, asignación definitiva de lotes FEFO y manejo idempotente de cancelaciones.",
   },
-  {
-    id: "alertas",
-    label: "Alertas",
-    icon: Bell,
-    phaseBadge: "Fase 3–4",
-    phaseDesc:
-      "Centro de alertas operacionales: stock bajo, agotado, lotes próximos a vencer (90/60/30/15/7 días), vencidos, diferencias de stock y errores de sincronización.",
-  },
+  { id: "alertas", label: "Alertas", icon: Bell },
   {
     id: "reportes",
     label: "Reportes",
@@ -286,7 +262,11 @@ export default function JumpsellerApp({ module }: RegisteredModuleProps) {
                   <Icon className="h-4 w-4 shrink-0" />
                   <span>{item.label}</span>
                 </span>
-                {item.phaseBadge && (
+                {item.id === "alertas" && data.kpis.open_alerts_count > 0 ? (
+                  <span className="rounded-full bg-red-500 px-1.5 py-0.5 text-[9px] font-bold text-white">
+                    {data.kpis.open_alerts_count}
+                  </span>
+                ) : item.phaseBadge ? (
                   <span
                     className={`rounded px-1.5 py-0.5 text-[9px] font-semibold ${
                       active
@@ -296,7 +276,7 @@ export default function JumpsellerApp({ module }: RegisteredModuleProps) {
                   >
                     {item.phaseBadge}
                   </span>
-                )}
+                ) : null}
               </button>
             );
           })}
@@ -450,6 +430,41 @@ export default function JumpsellerApp({ module }: RegisteredModuleProps) {
               bootstrap={data}
               syncing={syncing}
               onSyncProducts={handleSyncProducts}
+              onNotify={notify}
+            />
+          )}
+
+          {activeTab === "inventario" && (
+            <InventarioView
+              moduleId={module.id}
+              bootstrap={data}
+              onRefreshBootstrap={() => loadBootstrap(true)}
+              onNotify={notify}
+            />
+          )}
+
+          {activeTab === "lotes" && (
+            <LotesVencimientosView
+              moduleId={module.id}
+              bootstrap={data}
+              onRefreshBootstrap={() => loadBootstrap(true)}
+              onNotify={notify}
+            />
+          )}
+
+          {activeTab === "movimientos" && (
+            <MovimientosKardexView
+              moduleId={module.id}
+              bootstrap={data}
+              onNotify={notify}
+            />
+          )}
+
+          {activeTab === "alertas" && (
+            <AlertasView
+              moduleId={module.id}
+              bootstrap={data}
+              onRefreshBootstrap={() => loadBootstrap(true)}
               onNotify={notify}
             />
           )}

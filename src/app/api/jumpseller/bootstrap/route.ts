@@ -33,7 +33,17 @@ export async function GET(request: Request) {
 
   const supabase = await createServerSupabaseClient();
 
-  const [productsRes, variantsRes, balancesRes, logsRes] = await Promise.all([
+  const since30d = new Date(Date.now() - 30 * 86_400_000).toISOString();
+
+  const [
+    productsRes,
+    variantsRes,
+    balancesRes,
+    logsRes,
+    lotsRes,
+    alertsRes,
+    mov30dRes,
+  ] = await Promise.all([
     supabase
       .from("jumpseller_products")
       .select("id, status, category_name")
@@ -55,6 +65,21 @@ export async function GET(request: Request) {
       .eq("organization_id", orgId)
       .order("started_at", { ascending: false })
       .limit(15),
+    supabase
+      .from("inventory_lots")
+      .select("status, available_qty, reserved_qty, blocked_qty, unit_cost")
+      .eq("organization_id", orgId)
+      .in("status", ["expiring_soon", "expired"]),
+    supabase
+      .from("inventory_alerts")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", orgId)
+      .in("status", ["open", "acknowledged"]),
+    supabase
+      .from("inventory_movements")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", orgId)
+      .gte("created_at", since30d),
   ]);
 
   const products = productsRes.data ?? [];
@@ -182,6 +207,20 @@ export async function GET(request: Request) {
     }
   }
 
+  const riskLots = lotsRes.data ?? [];
+  const expiringSoonLots = riskLots.filter(
+    (l) => l.status === "expiring_soon"
+  ).length;
+  const expiredLots = riskLots.filter((l) => l.status === "expired").length;
+  const expiringValueAtRisk = riskLots.reduce((sum, l) => {
+    const qty =
+      Number(l.available_qty ?? 0) +
+      Number(l.reserved_qty ?? 0) +
+      Number(l.blocked_qty ?? 0);
+    const unitCost = l.unit_cost !== null ? Number(l.unit_cost) : 0;
+    return sum + qty * unitCost;
+  }, 0);
+
   const payload: JumpsellerBootstrapData = {
     organization: {
       id: orgId,
@@ -216,6 +255,11 @@ export async function GET(request: Request) {
       stock_diff_variants: stockDiffVariants,
       inventory_value_cost: Math.round(inventoryValueCost * 100) / 100,
       inventory_value_sale: Math.round(inventoryValueSale * 100) / 100,
+      expiring_soon_lots: expiringSoonLots,
+      expired_lots: expiredLots,
+      open_alerts_count: alertsRes.count ?? 0,
+      movements_30d_count: mov30dRes.count ?? 0,
+      expiring_value_at_risk: Math.round(expiringValueAtRisk * 100) / 100,
     },
     categories,
     recentSyncLogs: (logsRes.data ?? []) as JumpsellerSyncLog[],
