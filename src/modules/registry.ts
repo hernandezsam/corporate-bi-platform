@@ -34,6 +34,15 @@ const APP_REGISTRY: Record<string, ComponentType<RegisteredModuleProps>> = {
         }),
     }
   ),
+  "jumpseller-erp": dynamic(
+    () => import("@/modules/applications/jumpseller/JumpsellerApp"),
+    {
+      loading: () =>
+        createElement(ModuleLoading, {
+          label: "Cargando JUMPSELLER – Gestión Integral...",
+        }),
+    }
+  ),
   "margin-simulator": dynamic(
     () =>
       import(

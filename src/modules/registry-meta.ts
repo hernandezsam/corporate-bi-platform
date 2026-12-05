@@ -27,6 +27,16 @@ export const REGISTERED_APPS_META: RegisteredAppMeta[] = [
     version: "1.1.0",
   },
   {
+    key: "jumpseller-erp",
+    label: "JUMPSELLER – Gestión Integral",
+    description:
+      "Plataforma corporativa conectada con Jumpseller para administrar catálogo por variante/SKU, inventario físico/disponible/reservado/bloqueado, lotes con vencimiento FEFO, compras, pedidos, alertas y reportes.",
+    moduleType: "APP",
+    defaultIcon: "Store",
+    defaultCategory: "Operaciones y E-Commerce",
+    version: "0.2.0",
+  },
+  {
     key: "margin-simulator",
     label: "Simulador de Margen y Punto de Equilibrio",
     description:

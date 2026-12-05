@@ -42,3 +42,9 @@ services:
         sync: false
       - key: NEXT_PUBLIC_ALLOWED_DOCUMENT_HOSTS
         sync: false
+      - key: JUMPSELLER_LOGIN
+        sync: false
+      - key: JUMPSELLER_AUTHTOKEN
+        sync: false
+      - key: JUMPSELLER_HOOKS_TOKEN
+        sync: false

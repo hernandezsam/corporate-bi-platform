@@ -1,0 +1,226 @@
+import { NextResponse } from "next/server";
+import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { createAdminSupabaseClient } from "@/lib/supabase/admin";
+import {
+  ensureJumpsellerDefaults,
+  getRolePermissions,
+  verifyJumpsellerApiRequest,
+} from "@/lib/jumpseller/auth";
+import {
+  hasJumpsellerCredentials,
+  hasJumpsellerHooksToken,
+} from "@/lib/jumpseller/client";
+import type {
+  JumpsellerBootstrapData,
+  JumpsellerRole,
+  JumpsellerRoleMember,
+  JumpsellerSyncLog,
+} from "@/types/jumpseller";
+
+export async function GET(request: Request) {
+  const auth = await verifyJumpsellerApiRequest(request);
+  if (!auth.ok) {
+    return NextResponse.json({ error: auth.message }, { status: auth.status });
+  }
+
+  const { session } = auth;
+  const orgId = session.organizationId;
+  const permissions = getRolePermissions(session.jumpsellerRole);
+
+  const { store, settings, locations } = await ensureJumpsellerDefaults(
+    orgId,
+    permissions.canManageConfig
+  );
+
+  const supabase = await createServerSupabaseClient();
+
+  const [productsRes, variantsRes, balancesRes, logsRes] = await Promise.all([
+    supabase
+      .from("jumpseller_products")
+      .select("id, status, category_name")
+      .eq("organization_id", orgId),
+    supabase
+      .from("jumpseller_variants")
+      .select("id, price, cost, published_stock, min_stock, active")
+      .eq("organization_id", orgId)
+      .eq("active", true),
+    supabase
+      .from("inventory_balances")
+      .select(
+        "variant_id, physical_qty, reserved_qty, blocked_qty, available_qty, published_qty"
+      )
+      .eq("organization_id", orgId),
+    supabase
+      .from("jumpseller_sync_logs")
+      .select("*")
+      .eq("organization_id", orgId)
+      .order("started_at", { ascending: false })
+      .limit(15),
+  ]);
+
+  const products = productsRes.data ?? [];
+  const variants = variantsRes.data ?? [];
+  const balances = balancesRes.data ?? [];
+
+  const balByVariant = new Map<
+    string,
+    {
+      physical: number;
+      reserved: number;
+      blocked: number;
+      available: number;
+      published: number;
+    }
+  >();
+
+  for (const b of balances) {
+    const vid = String(b.variant_id);
+    const cur = balByVariant.get(vid) ?? {
+      physical: 0,
+      reserved: 0,
+      blocked: 0,
+      available: 0,
+      published: 0,
+    };
+    cur.physical += Number(b.physical_qty ?? 0);
+    cur.reserved += Number(b.reserved_qty ?? 0);
+    cur.blocked += Number(b.blocked_qty ?? 0);
+    cur.available += Number(b.available_qty ?? 0);
+    cur.published += Number(b.published_qty ?? 0);
+    balByVariant.set(vid, cur);
+  }
+
+  let physicalTotal = 0;
+  let availableTotal = 0;
+  let reservedTotal = 0;
+  let blockedTotal = 0;
+  let publishedTotal = 0;
+  let outOfStockVariants = 0;
+  let lowStockVariants = 0;
+  let stockDiffVariants = 0;
+  let inventoryValueCost = 0;
+  let inventoryValueSale = 0;
+
+  for (const v of variants) {
+    const vid = String(v.id);
+    const bal = balByVariant.get(vid);
+    const phys = bal?.physical ?? 0;
+    const resv = bal?.reserved ?? 0;
+    const blkd = bal?.blocked ?? 0;
+    const avail = bal?.available ?? 0;
+    const pub = bal ? bal.published : Number(v.published_stock ?? 0);
+    const minStock = Number(v.min_stock ?? 0);
+    const price = Number(v.price ?? 0);
+    const cost = v.cost !== null && v.cost !== undefined ? Number(v.cost) : 0;
+
+    physicalTotal += phys;
+    availableTotal += avail;
+    reservedTotal += resv;
+    blockedTotal += blkd;
+    publishedTotal += pub;
+
+    const effectiveStock = phys > 0 ? avail : pub;
+    if (effectiveStock <= 0) outOfStockVariants++;
+    else if (minStock > 0 && effectiveStock <= minStock) lowStockVariants++;
+
+    if (Math.abs(avail - pub) >= settings.stock_diff_alert_threshold) {
+      stockDiffVariants++;
+    }
+
+    const qtyForVal = phys > 0 ? phys : pub;
+    inventoryValueCost += qtyForVal * cost;
+    inventoryValueSale += qtyForVal * price;
+  }
+
+  const categories = Array.from(
+    new Set(
+      products
+        .map((p) => String(p.category_name ?? "").trim())
+        .filter(Boolean)
+    )
+  ).sort((a, b) => a.localeCompare(b));
+
+  let roleMembers: JumpsellerRoleMember[] | undefined;
+  if (permissions.canManageConfig) {
+    try {
+      const adminClient = createAdminSupabaseClient();
+      const [{ data: orgProfiles }, { data: existingRoles }] =
+        await Promise.all([
+          adminClient
+            .from("profiles")
+            .select("id, full_name, email, role, active")
+            .eq("organization_id", orgId)
+            .eq("active", true)
+            .order("full_name", { ascending: true }),
+          supabase
+            .from("jumpseller_user_roles")
+            .select("user_id, role")
+            .eq("organization_id", orgId),
+        ]);
+
+      const roleByUser = new Map<string, JumpsellerRole>();
+      for (const r of existingRoles ?? []) {
+        roleByUser.set(String(r.user_id), r.role as JumpsellerRole);
+      }
+
+      roleMembers = (orgProfiles ?? []).map((u) => {
+        const intranetRole = String(u.role ?? "USER");
+        const isInheritedAdmin =
+          intranetRole === "ADMIN" || intranetRole === "ORG_ADMIN";
+        return {
+          user_id: String(u.id),
+          full_name: String(u.full_name ?? "").trim() || String(u.email ?? ""),
+          email: String(u.email ?? ""),
+          intranet_role: intranetRole,
+          jumpseller_role: isInheritedAdmin
+            ? "admin"
+            : roleByUser.get(String(u.id)) ?? "management",
+          is_inherited_admin: isInheritedAdmin,
+        };
+      });
+    } catch {
+      roleMembers = [];
+    }
+  }
+
+  const payload: JumpsellerBootstrapData = {
+    organization: {
+      id: orgId,
+      name: session.organizationName,
+    },
+    currentUser: {
+      id: session.userId,
+      full_name: session.profile.full_name.trim() || session.profile.email,
+      email: session.profile.email,
+      role: session.jumpsellerRole,
+      permissions,
+    },
+    credentialsConfigured: hasJumpsellerCredentials(),
+    hooksTokenConfigured: hasJumpsellerHooksToken(),
+    store,
+    settings,
+    locations,
+    kpis: {
+      products_total: products.length,
+      products_active: products.filter(
+        (p) => String(p.status).toLowerCase() === "available"
+      ).length,
+      variants_total: variants.length,
+      physical_stock_total: physicalTotal,
+      available_stock_total: availableTotal,
+      reserved_stock_total: reservedTotal,
+      blocked_stock_total: blockedTotal,
+      published_stock_total: publishedTotal,
+      out_of_stock_variants: outOfStockVariants,
+      low_stock_variants: lowStockVariants,
+      stock_diff_variants: stockDiffVariants,
+      inventory_value_cost: Math.round(inventoryValueCost * 100) / 100,
+      inventory_value_sale: Math.round(inventoryValueSale * 100) / 100,
+    },
+    categories,
+    recentSyncLogs: (logsRes.data ?? []) as JumpsellerSyncLog[],
+    roleMembers,
+  };
+
+  return NextResponse.json(payload);
+}

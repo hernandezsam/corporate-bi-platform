@@ -27,6 +27,8 @@ import {
   PieChart,
   Settings,
   ShieldCheck,
+  ShoppingBag,
+  Store,
   Target,
   TrendingUp,
   UserCheck,
@@ -72,6 +74,8 @@ export const ICON_MAP: Record<string, LucideIcon> = {
   Globe,
   Layers,
   ShieldCheck,
+  ShoppingBag,
+  Store,
   Wrench,
 };
 
