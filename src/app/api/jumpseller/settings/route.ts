@@ -36,9 +36,16 @@ const assignRoleSchema = z.object({
   ]),
 });
 
+const updateSyncModeSchema = z.object({
+  action: z.literal("update_sync_mode"),
+  sync_mode: z.enum(["read_only", "intranet_authoritative"]),
+  confirm: z.literal(true),
+});
+
 const payloadSchema = z.discriminatedUnion("action", [
   updateSettingsSchema,
   assignRoleSchema,
+  updateSyncModeSchema,
 ]);
 
 export async function PATCH(request: Request) {
@@ -114,6 +121,36 @@ export async function PATCH(request: Request) {
     });
 
     return NextResponse.json({ ok: true });
+  }
+
+  if (parsed.data.action === "update_sync_mode") {
+    const { store } = await ensureJumpsellerDefaults(orgId, true);
+    const prevMode = store.sync_mode;
+
+    const { error } = await supabase
+      .from("jumpseller_stores")
+      .update({
+        sync_mode: parsed.data.sync_mode,
+        updated_at: nowIso,
+      })
+      .eq("id", store.id)
+      .eq("organization_id", orgId);
+
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
+
+    await supabase.from("inventory_audit_logs").insert({
+      organization_id: orgId,
+      actor_id: auth.session.userId,
+      action: "update_sync_mode",
+      entity_type: "jumpseller_store",
+      entity_id: store.id,
+      before_data: { sync_mode: prevMode },
+      after_data: { sync_mode: parsed.data.sync_mode },
+    });
+
+    return NextResponse.json({ ok: true, sync_mode: parsed.data.sync_mode });
   }
 
   // update_settings

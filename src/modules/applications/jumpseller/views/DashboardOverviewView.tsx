@@ -185,7 +185,7 @@ export function DashboardOverviewView({
               onClick={() => onNavigate("reportes")}
               className="border-white/25 bg-white/10 text-white hover:bg-white/20 hover:text-white"
             >
-              14 Reportes Excel/PDF
+              15 Reportes Excel/PDF
               <ArrowRight className="h-3.5 w-3.5" />
             </Button>
             {currentUser.permissions.canManageConfig && (
@@ -361,10 +361,13 @@ export function DashboardOverviewView({
         >
           <div>
             <p className="text-[11px] font-semibold text-indigo-800">
-              Compras pend. rec.
+              Compras / Fact. venc.
             </p>
             <p className="mt-1 text-xl font-bold text-indigo-900">
-              {formatQty(s?.pending_purchases ?? kpis.pending_purchases_count)}
+              {formatQty(s?.pending_purchases ?? kpis.pending_purchases_count)}{" "}
+              <span className="text-xs font-semibold text-red-700">
+                / {formatQty(kpis.overdue_invoices_count)}
+              </span>
             </p>
           </div>
           <ShoppingCart className="h-6 w-6 text-indigo-600" />

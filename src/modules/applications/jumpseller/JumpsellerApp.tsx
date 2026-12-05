@@ -68,7 +68,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: "inventario", label: "Inventario", icon: Boxes },
   { id: "lotes", label: "Lotes y vencimientos", icon: CalendarClock },
   { id: "movimientos", label: "Movimientos", icon: ArrowLeftRight },
-  { id: "compras", label: "Compras", icon: ShoppingCart },
+  { id: "compras", label: "Compras y facturas", icon: ShoppingCart },
   { id: "proveedores", label: "Proveedores", icon: Truck },
   { id: "pedidos", label: "Pedidos", icon: ShoppingBag },
   { id: "alertas", label: "Alertas", icon: Bell },
@@ -248,9 +248,18 @@ export default function JumpsellerApp({ module }: RegisteredModuleProps) {
                     {data.kpis.pending_orders_count}
                   </span>
                 ) : item.id === "compras" &&
-                  data.kpis.pending_purchases_count > 0 ? (
-                  <span className="rounded-full bg-indigo-500 px-1.5 py-0.5 text-[9px] font-bold text-white">
-                    {data.kpis.pending_purchases_count}
+                  (data.kpis.pending_purchases_count > 0 ||
+                    data.kpis.overdue_invoices_count > 0) ? (
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[9px] font-bold text-white ${
+                      data.kpis.overdue_invoices_count > 0
+                        ? "bg-red-500"
+                        : "bg-indigo-500"
+                    }`}
+                  >
+                    {data.kpis.overdue_invoices_count > 0
+                      ? `${data.kpis.overdue_invoices_count} venc.`
+                      : data.kpis.pending_purchases_count}
                   </span>
                 ) : item.phaseBadge ? (
                   <span

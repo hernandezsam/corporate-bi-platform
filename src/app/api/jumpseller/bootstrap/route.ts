@@ -69,6 +69,7 @@ export async function GET(request: Request) {
     mov30dRes,
     pendingOrdersRes,
     pendingPurchasesRes,
+    unpaidInvoicesRes,
   ] = await Promise.all([
     fetchAllPaginated<{
       id: string;
@@ -128,6 +129,11 @@ export async function GET(request: Request) {
       .select("id", { count: "exact", head: true })
       .eq("organization_id", orgId)
       .in("status", ["draft", "sent", "partial"]),
+    supabase
+      .from("supplier_invoices")
+      .select("total_amount, paid_amount, due_date, payment_status")
+      .eq("organization_id", orgId)
+      .in("payment_status", ["pending", "partial", "overdue"]),
   ]);
 
   const balByVariant = new Map<
@@ -265,6 +271,20 @@ export async function GET(request: Request) {
     return sum + qty * unitCost;
   }, 0);
 
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const unpaidInvoices = unpaidInvoicesRes.data ?? [];
+  const overdueInvoicesCount = unpaidInvoices.filter(
+    (inv) =>
+      inv.payment_status === "overdue" ||
+      (typeof inv.due_date === "string" && inv.due_date < todayIso)
+  ).length;
+  const unpaidInvoicesBalance = unpaidInvoices.reduce(
+    (sum, inv) =>
+      sum +
+      Math.max(0, Number(inv.total_amount ?? 0) - Number(inv.paid_amount ?? 0)),
+    0
+  );
+
   const payload: JumpsellerBootstrapData = {
     organization: {
       id: orgId,
@@ -306,6 +326,8 @@ export async function GET(request: Request) {
       expiring_value_at_risk: Math.round(expiringValueAtRisk * 100) / 100,
       pending_orders_count: pendingOrdersRes.count ?? 0,
       pending_purchases_count: pendingPurchasesRes.count ?? 0,
+      overdue_invoices_count: overdueInvoicesCount,
+      unpaid_invoices_balance: Math.round(unpaidInvoicesBalance * 100) / 100,
     },
     categories,
     recentSyncLogs: (logsRes.data ?? []) as JumpsellerSyncLog[],

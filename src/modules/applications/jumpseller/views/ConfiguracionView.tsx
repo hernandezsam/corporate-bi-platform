@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import {
+  Activity,
+  AlertTriangle,
   Check,
   CheckCircle2,
   Copy,
@@ -13,6 +15,7 @@ import {
   Save,
   ShieldCheck,
   Trash2,
+  UploadCloud,
   Users,
   Webhook,
   XCircle,
@@ -20,12 +23,18 @@ import {
 import {
   JUMPSELLER_ROLE_DESCRIPTIONS,
   JUMPSELLER_ROLE_LABELS,
+  type DiagnosticsCheckItem,
   type JumpsellerBootstrapData,
   type JumpsellerConnectionTestResult,
   type JumpsellerRole,
   type JumpsellerWebhookEventItem,
+  type StockPushCandidate,
 } from "@/types/jumpseller";
-import { formatDateTime, jumpsellerFetch } from "../jumpseller-client";
+import {
+  formatDateTime,
+  formatQty,
+  jumpsellerFetch,
+} from "../jumpseller-client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -107,6 +116,171 @@ export function ConfiguracionView({
   const [loadingWebhooks, setLoadingWebhooks] = useState(false);
   const [copiedWebhookUrl, setCopiedWebhookUrl] = useState(false);
   const [originUrl, setOriginUrl] = useState("");
+
+  // Fase 6: Escritura controlada de stock y validación integral
+  const [togglingSyncMode, setTogglingSyncMode] = useState(false);
+  const [loadingCandidates, setLoadingCandidates] = useState(false);
+  const [pushCandidates, setPushCandidates] = useState<StockPushCandidate[]>(
+    []
+  );
+  const [totalDiffsCount, setTotalDiffsCount] = useState<number | null>(null);
+  const [selectedVariantIds, setSelectedVariantIds] = useState<
+    Record<string, boolean>
+  >({});
+  const [pushingStock, setPushingStock] = useState(false);
+  const [loadingDiagnostics, setLoadingDiagnostics] = useState(false);
+  const [diagnosticsChecks, setDiagnosticsChecks] = useState<
+    DiagnosticsCheckItem[]
+  >([]);
+  const [diagnosticsAt, setDiagnosticsAt] = useState<string | null>(null);
+
+  async function handleToggleSyncMode() {
+    const targetMode =
+      data.store.sync_mode === "read_only"
+        ? "intranet_authoritative"
+        : "read_only";
+    const msg =
+      targetMode === "intranet_authoritative"
+        ? "¿Habilitar el modo 'Intranet autoritativa'? Esto permitirá que un Administrador publique stock seleccionado hacia Jumpseller siempre con previsualización y confirmación previa."
+        : "¿Volver al modo 'Solo lectura y reconciliación'? Se bloqueará cualquier escritura de stock hacia Jumpseller.";
+    if (!window.confirm(msg)) return;
+
+    setTogglingSyncMode(true);
+    try {
+      await jumpsellerFetch(moduleId, "/api/jumpseller/settings", {
+        method: "PATCH",
+        body: JSON.stringify({
+          action: "update_sync_mode",
+          sync_mode: targetMode,
+          confirm: true,
+        }),
+      });
+      onNotify(
+        "success",
+        targetMode === "intranet_authoritative"
+          ? "Política actualizada a Intranet autoritativa (escritura controlada habilitada)."
+          : "Política restaurada a Solo lectura protegida."
+      );
+      await onRefresh();
+    } catch (err) {
+      onNotify(
+        "error",
+        err instanceof Error
+          ? err.message
+          : "No se pudo cambiar la política de sincronización."
+      );
+    } finally {
+      setTogglingSyncMode(false);
+    }
+  }
+
+  async function handlePreviewStockPush() {
+    setLoadingCandidates(true);
+    try {
+      const res = await jumpsellerFetch<{
+        total_differences: number;
+        candidates: StockPushCandidate[];
+      }>(moduleId, "/api/jumpseller/sync/stock-push");
+      setTotalDiffsCount(res.total_differences);
+      setPushCandidates(res.candidates);
+      setSelectedVariantIds({});
+      if (res.total_differences === 0) {
+        onNotify(
+          "success",
+          "Sin diferencias pendientes: el stock disponible coincide con el publicado en Jumpseller."
+        );
+      }
+    } catch (err) {
+      onNotify(
+        "error",
+        err instanceof Error
+          ? err.message
+          : "No se pudieron previsualizar las diferencias."
+      );
+    } finally {
+      setLoadingCandidates(false);
+    }
+  }
+
+  async function handleExecuteStockPush() {
+    const ids = Object.entries(selectedVariantIds)
+      .filter(([, checked]) => checked)
+      .map(([id]) => id);
+    if (ids.length === 0) {
+      onNotify("error", "Selecciona al menos una variante para publicar.");
+      return;
+    }
+    if (
+      !window.confirm(
+        `¿Confirmar publicación controlada de stock hacia Jumpseller para ${ids.length} variante(s)? Esta acción sobrescribirá el campo stock en tu tienda online con el Stock Disponible corporativo.`
+      )
+    ) {
+      return;
+    }
+
+    setPushingStock(true);
+    try {
+      const res = await jumpsellerFetch<{
+        ok: boolean;
+        pushed: number;
+        failed: number;
+        errors: string[];
+      }>(moduleId, "/api/jumpseller/sync/stock-push", {
+        method: "POST",
+        body: JSON.stringify({ confirm: true, variant_ids: ids }),
+      });
+
+      if (res.failed === 0) {
+        onNotify(
+          "success",
+          `Stock publicado correctamente en Jumpseller para ${res.pushed} variante(s).`
+        );
+      } else {
+        onNotify(
+          "error",
+          `Publicadas ${res.pushed}, fallidas ${res.failed}: ${res.errors[0] || ""}`
+        );
+      }
+      await Promise.all([handlePreviewStockPush(), onRefresh()]);
+    } catch (err) {
+      onNotify(
+        "error",
+        err instanceof Error
+          ? err.message
+          : "Error al publicar stock hacia Jumpseller."
+      );
+    } finally {
+      setPushingStock(false);
+    }
+  }
+
+  async function handleRunDiagnostics() {
+    setLoadingDiagnostics(true);
+    try {
+      const res = await jumpsellerFetch<{
+        checked_at: string;
+        checks: DiagnosticsCheckItem[];
+      }>(moduleId, "/api/jumpseller/diagnostics");
+      setDiagnosticsChecks(res.checks);
+      setDiagnosticsAt(res.checked_at);
+      const failed = res.checks.filter((c) => c.status === "fail").length;
+      onNotify(
+        failed > 0 ? "error" : "success",
+        failed > 0
+          ? `Validación completada con ${failed} hallazgo(s) crítico(s).`
+          : "Validación integral completada sin errores críticos."
+      );
+    } catch (err) {
+      onNotify(
+        "error",
+        err instanceof Error
+          ? err.message
+          : "No se pudo ejecutar la validación integral."
+      );
+    } finally {
+      setLoadingDiagnostics(false);
+    }
+  }
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -428,9 +602,19 @@ export function ConfiguracionView({
                 <ShieldCheck className="h-4 w-4 text-[#159F91]" />
               </div>
               <p className="text-[11px] text-[#0D1B2A]">
-                <strong>Solo lectura y reconciliación.</strong> La escritura
-                automática hacia Jumpseller permanece bloqueada hasta validar la
-                Fase 6.
+                {data.store.sync_mode === "intranet_authoritative" ? (
+                  <>
+                    <strong>Intranet autoritativa (Fase 6 activa).</strong> Un
+                    Administrador puede publicar diferencias seleccionadas hacia
+                    Jumpseller con confirmación previa.
+                  </>
+                ) : (
+                  <>
+                    <strong>Solo lectura y reconciliación.</strong> Ninguna
+                    operación modifica el stock publicado en Jumpseller hasta que
+                    un Administrador habilite el modo controlado abajo.
+                  </>
+                )}
               </p>
             </div>
           </div>
@@ -749,6 +933,271 @@ export function ConfiguracionView({
           </div>
         </CardContent>
       </Card>
+
+      {/* 1C. Escritura Controlada de Stock hacia Jumpseller (Fase 6, solo Admin) */}
+      {isAdmin && (
+        <Card className="border-slate-200/90 overflow-hidden">
+          <CardHeader className="pb-3 border-b border-slate-100">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <CardTitle className="flex items-center gap-2 text-sm font-semibold text-[#0D1B2A]">
+                <UploadCloud className="h-4 w-4 text-[#159F91]" />
+                Publicación Controlada de Stock hacia Jumpseller (Fase 6)
+              </CardTitle>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={togglingSyncMode}
+                  onClick={() => void handleToggleSyncMode()}
+                  className="h-7 text-[11px]"
+                >
+                  {togglingSyncMode ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <ShieldCheck className="h-3 w-3 text-[#159F91]" />
+                  )}
+                  {data.store.sync_mode === "read_only"
+                    ? "Habilitar escritura controlada"
+                    : "Volver a solo lectura"}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={loadingCandidates}
+                  onClick={() => void handlePreviewStockPush()}
+                  className="h-7 text-[11px]"
+                >
+                  {loadingCandidates ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <RefreshCw className="h-3 w-3" />
+                  )}
+                  Previsualizar diferencias (Dry-Run)
+                </Button>
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent className="pt-4 space-y-3 text-xs">
+            <p className="text-[11px] text-slate-600">
+              Modo actual:{" "}
+              <strong className="text-[#0D1B2A]">
+                {data.store.sync_mode === "intranet_authoritative"
+                  ? "Intranet autoritativa (escritura controlada habilitada)"
+                  : "Solo lectura y reconciliación (escritura bloqueada)"}
+              </strong>
+              . Usa «Previsualizar diferencias» para auditar SKU por SKU qué
+              stock disponible corporativo difiere del publicado online antes de
+              empujar cualquier cambio a Jumpseller.
+            </p>
+
+            {totalDiffsCount !== null && (
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+                  <span>
+                    Diferencias detectadas: <strong>{totalDiffsCount}</strong>{" "}
+                    variante(s)
+                    {totalDiffsCount > pushCandidates.length
+                      ? ` (mostrando primeras ${pushCandidates.length})`
+                      : ""}
+                  </span>
+                  {pushCandidates.length > 0 && (
+                    <div className="flex items-center gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          const next: Record<string, boolean> = {};
+                          pushCandidates.slice(0, 50).forEach((c) => {
+                            next[c.variant_id] = true;
+                          });
+                          setSelectedVariantIds(next);
+                        }}
+                        className="h-7 text-[11px]"
+                      >
+                        Seleccionar top 50
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={
+                          pushingStock ||
+                          data.store.sync_mode !== "intranet_authoritative" ||
+                          Object.values(selectedVariantIds).filter(Boolean)
+                            .length === 0
+                        }
+                        onClick={() => void handleExecuteStockPush()}
+                        className="h-7 bg-[#159F91] text-[11px] text-white hover:bg-[#0F7E73]"
+                      >
+                        {pushingStock ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <UploadCloud className="h-3 w-3" />
+                        )}
+                        Publicar seleccionados (
+                        {
+                          Object.values(selectedVariantIds).filter(Boolean)
+                            .length
+                        }
+                        )
+                      </Button>
+                    </div>
+                  )}
+                </div>
+
+                {pushCandidates.length > 0 && (
+                  <div className="max-h-72 overflow-auto rounded-lg border border-slate-200">
+                    <table className="w-full min-w-[680px] text-left text-xs">
+                      <thead className="sticky top-0 bg-slate-50 text-[11px] font-semibold text-slate-600">
+                        <tr>
+                          <th className="w-8 px-2 py-2" />
+                          <th className="px-3 py-2">Producto / SKU</th>
+                          <th className="px-2 py-2 text-right">Físico</th>
+                          <th className="px-2 py-2 text-right">Res. / Bloq.</th>
+                          <th className="px-2 py-2 text-right text-[#0F7E73]">
+                            Disp. (A publicar)
+                          </th>
+                          <th className="px-2 py-2 text-right">Actual JS</th>
+                          <th className="px-3 py-2 text-right">Delta</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {pushCandidates.map((c) => (
+                          <tr key={c.variant_id} className="hover:bg-slate-50/70">
+                            <td className="px-2 py-1.5 text-center">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(
+                                  selectedVariantIds[c.variant_id]
+                                )}
+                                onChange={(e) =>
+                                  setSelectedVariantIds((prev) => ({
+                                    ...prev,
+                                    [c.variant_id]: e.target.checked,
+                                  }))
+                                }
+                              />
+                            </td>
+                            <td className="px-3 py-1.5">
+                              <div className="font-medium text-[#0D1B2A]">
+                                {c.product_name}
+                              </div>
+                              <div className="font-mono text-[10px] text-slate-500">
+                                {c.sku || c.variant_option}
+                              </div>
+                            </td>
+                            <td className="px-2 py-1.5 text-right font-mono">
+                              {formatQty(c.physical_qty)}
+                            </td>
+                            <td className="px-2 py-1.5 text-right font-mono text-slate-500">
+                              {formatQty(c.reserved_qty)} /{" "}
+                              {formatQty(c.blocked_qty)}
+                            </td>
+                            <td className="px-2 py-1.5 text-right font-mono font-bold text-[#0F7E73]">
+                              {formatQty(c.target_push_qty)}
+                            </td>
+                            <td className="px-2 py-1.5 text-right font-mono">
+                              {formatQty(c.published_qty)}
+                            </td>
+                            <td
+                              className={`px-3 py-1.5 text-right font-mono font-bold ${
+                                c.delta > 0
+                                  ? "text-emerald-700"
+                                  : "text-amber-700"
+                              }`}
+                            >
+                              {c.delta > 0 ? "+" : ""}
+                              {c.delta}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* 1D. Validación Integral de Producción (Fase 6, solo Admin) */}
+      {isAdmin && (
+        <Card className="border-slate-200/90 overflow-hidden">
+          <CardHeader className="pb-3 border-b border-slate-100">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <CardTitle className="flex items-center gap-2 text-sm font-semibold text-[#0D1B2A]">
+                <Activity className="h-4 w-4 text-[#159F91]" />
+                Validación Integral y Controles de Producción (Fase 6)
+              </CardTitle>
+              <Button
+                type="button"
+                size="sm"
+                disabled={loadingDiagnostics}
+                onClick={() => void handleRunDiagnostics()}
+                className="h-7 bg-[#0D1B2A] text-[11px] text-white hover:bg-[#159F91]"
+              >
+                {loadingDiagnostics ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : (
+                  <Activity className="h-3 w-3" />
+                )}
+                Ejecutar validación integral (8 controles)
+              </Button>
+            </div>
+          </CardHeader>
+          <CardContent className="pt-4 text-xs">
+            {diagnosticsChecks.length === 0 ? (
+              <p className="text-slate-500">
+                Ejecuta la validación integral para verificar en vivo integridad
+                de saldos, bloqueo FEFO de vencidos, idempotencia de cancelaciones
+                y webhooks, cifrado AES-256-GCM, cuentas por pagar y RLS.
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {diagnosticsAt && (
+                  <p className="text-[11px] text-slate-500">
+                    Última ejecución: <strong>{formatDateTime(diagnosticsAt)}</strong>
+                  </p>
+                )}
+                <div className="grid gap-2.5 md:grid-cols-2">
+                  {diagnosticsChecks.map((chk) => (
+                    <div
+                      key={chk.id}
+                      className={`rounded-lg border p-3 space-y-1 ${
+                        chk.status === "pass"
+                          ? "border-emerald-200 bg-emerald-50/50"
+                          : chk.status === "warn"
+                            ? "border-amber-200 bg-amber-50/50"
+                            : "border-red-200 bg-red-50/50"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-[#0D1B2A]">
+                          {chk.title}
+                        </span>
+                        {chk.status === "pass" ? (
+                          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                        ) : chk.status === "warn" ? (
+                          <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
+                        ) : (
+                          <XCircle className="h-4 w-4 shrink-0 text-red-600" />
+                        )}
+                      </div>
+                      <p className="font-semibold text-[11px] text-slate-800">
+                        {chk.summary}
+                      </p>
+                      <p className="text-[10px] text-slate-500">{chk.detail}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       {/* 2. Parámetros Operacionales y Alertas */}
       <div className="grid gap-5 lg:grid-cols-12">

@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
+  INVOICE_STATUS_LABELS,
   JUMPSELLER_REPORTS_CATALOG,
   LOT_STATUS_LABELS,
   MOVEMENT_TYPE_LABELS,
@@ -10,6 +11,7 @@ import {
   type JumpsellerReportKey,
   type OrderPreparationStatus,
   type PurchaseOrderStatus,
+  type SupplierInvoicePaymentStatus,
 } from "@/types/jumpseller";
 import type { PdfColumn } from "./pdf-builder";
 
@@ -1156,6 +1158,92 @@ export async function buildJumpsellerReport(params: {
       summary: [
         { label: "Líneas recepcionadas", value: String(rows.length) },
         { label: "Unidades ingresadas", value: String(round2(totalUnits)) },
+      ],
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // 15. FACTURAS DE PROVEEDORES Y CONTROL DE PAGOS POR VENCIMIENTO
+  // ---------------------------------------------------------------------------
+  if (reportKey === "supplier_invoices_ap") {
+    let q = supabase
+      .from("supplier_invoices")
+      .select("*")
+      .eq("organization_id", orgId)
+      .order("due_date", { ascending: true })
+      .limit(1000);
+    if (fromDate) q = q.gte("due_date", fromDate);
+    if (toDate) q = q.lte("due_date", toDate);
+
+    const [{ data: invs }, { data: sups }] = await Promise.all([
+      q,
+      supabase.from("suppliers").select("id, name").eq("organization_id", orgId),
+    ]);
+    const supMap = new Map((sups ?? []).map((s) => [String(s.id), String(s.name)]));
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    const rows: Record<string, string | number>[] = [];
+    let sumTotal = 0;
+    let sumPaid = 0;
+    let sumBalance = 0;
+
+    for (const inv of invs ?? []) {
+      const supName = supMap.get(String(inv.supplier_id)) ?? "Proveedor";
+      if (!matchesSearch(`${inv.invoice_number} ${supName}`, search)) continue;
+      const total = Number(inv.total_amount ?? 0);
+      const paid = Number(inv.paid_amount ?? 0);
+      const balance = Math.max(0, round2(total - paid));
+      const due = new Date(`${String(inv.due_date)}T00:00:00`);
+      const days = Math.round((due.getTime() - today.getTime()) / 86_400_000);
+      const rawSt = inv.payment_status as SupplierInvoicePaymentStatus;
+      const effSt: SupplierInvoicePaymentStatus =
+        rawSt !== "paid" && rawSt !== "canceled" && days < 0 ? "overdue" : rawSt;
+
+      if (statusFilter && effSt !== statusFilter) continue;
+      if (effSt !== "canceled") {
+        sumTotal += total;
+        sumPaid += paid;
+        sumBalance += balance;
+      }
+
+      rows.push({
+        factura: String(inv.invoice_number),
+        tipo: String(inv.invoice_type),
+        proveedor: supName,
+        emision: String(inv.issue_date),
+        vencimiento: String(inv.due_date),
+        dias: effSt === "paid" ? "Pagada" : days,
+        estado: INVOICE_STATUS_LABELS[effSt] ?? effSt,
+        total,
+        pagado: paid,
+        saldo: balance,
+      });
+    }
+
+    return {
+      key: reportKey,
+      title: meta.title,
+      subtitle,
+      generatedAt,
+      columns: [
+        { key: "factura", label: "N° Factura", widthWeight: 1.2 },
+        { key: "tipo", label: "Tipo", widthWeight: 0.9 },
+        { key: "proveedor", label: "Proveedor", widthWeight: 2.0 },
+        { key: "emision", label: "Emisión", widthWeight: 1.0 },
+        { key: "vencimiento", label: "Vencimiento", widthWeight: 1.0 },
+        { key: "dias", label: "Días", widthWeight: 0.7 },
+        { key: "estado", label: "Estado", widthWeight: 1.2 },
+        { key: "total", label: `Total (${currency})`, widthWeight: 1.0 },
+        { key: "pagado", label: "Pagado", widthWeight: 1.0 },
+        { key: "saldo", label: "Saldo Pend.", widthWeight: 1.0 },
+      ],
+      rows,
+      summary: [
+        { label: "Facturas", value: String(rows.length) },
+        { label: "Total facturado", value: fmtMoney(sumTotal, currency) },
+        { label: "Total pagado", value: fmtMoney(sumPaid, currency) },
+        { label: "Saldo por pagar", value: fmtMoney(sumBalance, currency) },
       ],
     };
   }

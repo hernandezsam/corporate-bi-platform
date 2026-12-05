@@ -239,6 +239,8 @@ export interface JumpsellerBootstrapData {
     expiring_value_at_risk: number;
     pending_orders_count: number;
     pending_purchases_count: number;
+    overdue_invoices_count: number;
+    unpaid_invoices_balance: number;
   };
   categories: string[];
   recentSyncLogs: JumpsellerSyncLog[];
@@ -329,7 +331,9 @@ export type InventoryAlertType =
   | "pending_order"
   | "pending_receipt"
   | "sync_error"
-  | "irregular_movement";
+  | "irregular_movement"
+  | "invoice_due_soon"
+  | "invoice_overdue";
 
 export const ALERT_TYPE_LABELS: Record<InventoryAlertType, string> = {
   low_stock: "Stock bajo mínimo",
@@ -341,6 +345,8 @@ export const ALERT_TYPE_LABELS: Record<InventoryAlertType, string> = {
   pending_receipt: "Recepción pendiente",
   sync_error: "Error sincronización",
   irregular_movement: "Movimiento irregular",
+  invoice_due_soon: "Factura próxima a vencer",
+  invoice_overdue: "Factura vencida",
 };
 
 export interface InventoryLotItem {
@@ -733,7 +739,8 @@ export type JumpsellerReportKey =
   | "orders_fulfillment"
   | "purchases_orders"
   | "purchase_receipts_lots"
-  | "suppliers_directory";
+  | "suppliers_directory"
+  | "supplier_invoices_ap";
 
 export interface JumpsellerReportDefinition {
   key: JumpsellerReportKey;
@@ -841,4 +848,123 @@ export const JUMPSELLER_REPORTS_CATALOG: JumpsellerReportDefinition[] = [
     description:
       "Maestro de proveedores, condiciones de pago, cantidad de órdenes y monto total comprado.",
   },
+  {
+    key: "supplier_invoices_ap",
+    title: "15. Facturas de proveedores y control de pagos por vencimiento",
+    category: "Compras y Proveedores",
+    description:
+      "Cuentas por pagar por factura, fecha de vencimiento, días restantes/mora, abonos y saldo pendiente.",
+  },
 ];
+
+// ==============================================================================
+// FASE 6: FACTURAS DE PROVEEDORES, PAGOS, ESCRITURA CONTROLADA Y DIAGNÓSTICO
+// ==============================================================================
+
+export type SupplierInvoicePaymentStatus =
+  | "pending"
+  | "partial"
+  | "paid"
+  | "overdue"
+  | "canceled";
+
+export const INVOICE_STATUS_LABELS: Record<
+  SupplierInvoicePaymentStatus,
+  string
+> = {
+  pending: "Pendiente de pago",
+  partial: "Abono parcial",
+  paid: "Pagada",
+  overdue: "Vencida",
+  canceled: "Anulada",
+};
+
+export interface SupplierInvoiceItemRow {
+  id: string;
+  invoice_id: string;
+  variant_id: string | null;
+  sku: string;
+  product_name: string;
+  variant_option: string;
+  quantity: number;
+  unit_cost: number;
+  line_total: number;
+  lot_id: string | null;
+  lot_code: string;
+  manufactured_date: string | null;
+  expiration_date: string | null;
+}
+
+export interface SupplierInvoicePaymentRow {
+  id: string;
+  invoice_id: string;
+  payment_date: string;
+  amount: number;
+  payment_method: string;
+  reference_number: string;
+  notes: string;
+  created_at: string;
+}
+
+export interface SupplierInvoiceSummary {
+  id: string;
+  organization_id: string;
+  supplier_id: string;
+  supplier_name: string;
+  purchase_order_id: string | null;
+  po_number: string | null;
+  location_id: string;
+  location_name: string;
+  invoice_type: "factura" | "factura_exenta" | "boleta" | "nota_debito" | "otro";
+  invoice_number: string;
+  issue_date: string;
+  due_date: string;
+  days_to_due: number;
+  currency: string;
+  subtotal: number;
+  tax_amount: number;
+  total_amount: number;
+  paid_amount: number;
+  balance_due: number;
+  payment_status: SupplierInvoicePaymentStatus;
+  effective_status: SupplierInvoicePaymentStatus;
+  inventory_ingested: boolean;
+  document_storage_path: string;
+  document_file_name: string;
+  notes: string;
+  items_count: number;
+  lots_count: number;
+  payments_count: number;
+  created_at: string;
+}
+
+export interface SupplierInvoiceDetail extends SupplierInvoiceSummary {
+  items: SupplierInvoiceItemRow[];
+  payments: SupplierInvoicePaymentRow[];
+}
+
+export interface StockPushCandidate {
+  variant_id: string;
+  product_id: string;
+  jumpseller_product_id: number;
+  jumpseller_variant_id: number | null;
+  is_default: boolean;
+  product_name: string;
+  variant_option: string;
+  sku: string;
+  physical_qty: number;
+  reserved_qty: number;
+  blocked_qty: number;
+  available_qty: number;
+  published_qty: number;
+  target_push_qty: number;
+  delta: number;
+}
+
+export interface DiagnosticsCheckItem {
+  id: string;
+  title: string;
+  status: "pass" | "warn" | "fail";
+  summary: string;
+  detail: string;
+}

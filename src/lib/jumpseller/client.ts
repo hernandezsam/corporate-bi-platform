@@ -472,3 +472,110 @@ export async function fetchJumpsellerOrderById(
   }
   return raw as JumpsellerApiOrder;
 }
+
+// ==============================================================================
+// FASE 6: ESCRITURA CONTROLADA DE STOCK HACIA JUMPSELLER (SOLO BAJO CONFIRMACIÓN)
+// ==============================================================================
+
+async function jumpsellerPut<T>(
+  creds: JumpsellerResolvedCredentials,
+  path: string,
+  payload: Record<string, unknown>
+): Promise<T> {
+  const authHeader = buildAuthHeader(creds);
+  const bucketKey = getBucketKey(creds);
+  const url = `${JUMPSELLER_API_BASE}${path}`;
+
+  for (let attempt = 1; attempt <= MAX_RETRIES + 1; attempt++) {
+    await throttle(bucketKey);
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
+    try {
+      const res = await fetch(url, {
+        method: "PUT",
+        headers: {
+          Authorization: authHeader,
+          Accept: "application/json",
+          "Content-Type": "application/json",
+          "User-Agent": "Findex-Intranet-JumpsellerERP/1.0",
+        },
+        body: JSON.stringify(payload),
+        cache: "no-store",
+        signal: controller.signal,
+      });
+
+      clearTimeout(timer);
+
+      if (res.ok) {
+        return (await res.json()) as T;
+      }
+
+      const bodyText = await res.text().catch(() => "");
+      const isRateLimit =
+        res.status === 429 ||
+        (res.status === 403 && /rate\s*limit/i.test(bodyText));
+      const isTransient = res.status >= 500 || isRateLimit;
+
+      if (isTransient && attempt <= MAX_RETRIES) {
+        const backoffMs = Math.min(8000, 600 * 2 ** (attempt - 1));
+        await sleep(backoffMs);
+        continue;
+      }
+
+      throw new JumpsellerApiError(
+        `Jumpseller rechazó la actualización HTTP ${res.status}${bodyText ? `: ${bodyText.slice(0, 180)}` : ""}`,
+        res.status,
+        isRateLimit ? "RATE_LIMIT" : "HTTP_ERROR"
+      );
+    } catch (err) {
+      clearTimeout(timer);
+      if (err instanceof JumpsellerApiError) throw err;
+      if (attempt <= MAX_RETRIES) {
+        await sleep(600 * 2 ** (attempt - 1));
+        continue;
+      }
+      throw new JumpsellerApiError(
+        err instanceof Error
+          ? `Error de red al actualizar stock en Jumpseller: ${err.message}`
+          : "Error de red al actualizar stock en Jumpseller.",
+        502,
+        "NETWORK_ERROR"
+      );
+    }
+  }
+
+  throw new JumpsellerApiError(
+    "No fue posible actualizar el stock en Jumpseller tras reintentos.",
+    502,
+    "RETRY_EXHAUSTED"
+  );
+}
+
+export async function updateJumpsellerProductStock(
+  creds: JumpsellerResolvedCredentials,
+  jumpsellerProductId: number,
+  stock: number
+): Promise<void> {
+  const safeStock = Math.max(0, Math.round(stock));
+  await jumpsellerPut(creds, `/products/${jumpsellerProductId}.json`, {
+    product: { stock: safeStock },
+  });
+}
+
+export async function updateJumpsellerVariantStock(
+  creds: JumpsellerResolvedCredentials,
+  jumpsellerProductId: number,
+  jumpsellerVariantId: number,
+  stock: number
+): Promise<void> {
+  const safeStock = Math.max(0, Math.round(stock));
+  await jumpsellerPut(
+    creds,
+    `/products/${jumpsellerProductId}/variants/${jumpsellerVariantId}.json`,
+    {
+      variant: { stock: safeStock },
+    }
+  );
+}

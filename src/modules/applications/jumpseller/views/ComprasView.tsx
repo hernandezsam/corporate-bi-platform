@@ -10,12 +10,14 @@ import {
   PackagePlus,
   Paperclip,
   Plus,
+  Receipt,
   Search,
   ShoppingCart,
   Trash2,
   Upload,
   X,
 } from "lucide-react";
+import { FacturasView } from "./FacturasView";
 import {
   PURCHASE_STATUS_LABELS,
   type JumpsellerBootstrapData,
@@ -87,6 +89,7 @@ export function ComprasView({
   onRefreshBootstrap,
   onNotify,
 }: ComprasViewProps) {
+  const [subTab, setSubTab] = useState<"orders" | "invoices">("orders");
   const [orders, setOrders] = useState<PurchaseOrderSummary[]>([]);
   const [summary, setSummary] = useState({
     total: 0,
@@ -517,6 +520,67 @@ export function ComprasView({
   }
 
   // ============================================================================
+  // SUB-PESTAÑA FACTURAS Y CONTROL DE PAGOS
+  // ============================================================================
+  const subTabBar = (
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-white p-2">
+      <div className="flex flex-wrap gap-1.5">
+        <button
+          type="button"
+          onClick={() => {
+            setSubTab("orders");
+            setSelectedPo(null);
+            setCreating(false);
+          }}
+          className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
+            subTab === "orders"
+              ? "bg-[#0D1B2A] text-white shadow-sm"
+              : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+          }`}
+        >
+          <ShoppingCart className="h-3.5 w-3.5" />
+          Órdenes de Compra ({summary.total})
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setSubTab("invoices");
+            setSelectedPo(null);
+            setCreating(false);
+          }}
+          className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
+            subTab === "invoices"
+              ? "bg-[#159F91] text-white shadow-sm"
+              : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+          }`}
+        >
+          <Receipt className="h-3.5 w-3.5" />
+          Facturas, Lotes y Control de Pagos
+          {bootstrap.kpis.overdue_invoices_count > 0 && (
+            <span className="rounded-full bg-red-500 px-1.5 py-0.5 text-[9px] font-bold text-white">
+              {bootstrap.kpis.overdue_invoices_count} venc.
+            </span>
+          )}
+        </button>
+      </div>
+    </div>
+  );
+
+  if (subTab === "invoices") {
+    return (
+      <div className="space-y-4">
+        {subTabBar}
+        <FacturasView
+          moduleId={moduleId}
+          bootstrap={bootstrap}
+          onRefreshBootstrap={onRefreshBootstrap}
+          onNotify={onNotify}
+        />
+      </div>
+    );
+  }
+
+  // ============================================================================
   // VISTA DETALLADA DE ORDEN DE COMPRA + RECEPCIÓN CON LOTES Y ADJUNTOS
   // ============================================================================
   if (selectedPo) {
@@ -528,6 +592,7 @@ export function ComprasView({
 
     return (
       <div className="space-y-4">
+        {subTabBar}
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/90 bg-white p-4">
           <div className="flex flex-wrap items-center gap-3">
             <Button
@@ -1019,6 +1084,8 @@ export function ComprasView({
     const draftTotal = draftSubtotal + (Number(poTaxAmount) || 0);
 
     return (
+      <div className="space-y-4">
+      {subTabBar}
       <Card className="border-slate-200/90 bg-white">
         <CardHeader className="py-3 border-b border-slate-100 flex flex-row items-center justify-between">
           <CardTitle className="flex items-center gap-2 text-sm font-semibold text-[#0D1B2A]">
@@ -1300,6 +1367,7 @@ export function ComprasView({
           </form>
         </CardContent>
       </Card>
+      </div>
     );
   }
 
@@ -1308,6 +1376,7 @@ export function ComprasView({
   // ============================================================================
   return (
     <div className="space-y-4">
+      {subTabBar}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         <Card className="border-slate-200/90">
           <CardContent className="p-3.5">
