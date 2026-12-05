@@ -4,7 +4,7 @@ import {
   hasJumpsellerRole,
   verifyJumpsellerApiRequest,
 } from "@/lib/jumpseller/auth";
-import { hasJumpsellerCredentials } from "@/lib/jumpseller/client";
+import { resolveStoreCredentials } from "@/lib/jumpseller/credentials";
 import { syncJumpsellerProducts } from "@/lib/jumpseller/sync-products";
 
 export async function POST(request: Request) {
@@ -28,16 +28,6 @@ export async function POST(request: Request) {
     );
   }
 
-  if (!hasJumpsellerCredentials()) {
-    return NextResponse.json(
-      {
-        error:
-          "Configura JUMPSELLER_LOGIN y JUMPSELLER_AUTHTOKEN en el servidor antes de sincronizar.",
-      },
-      { status: 503 }
-    );
-  }
-
   const orgId = auth.session.organizationId;
   const { store, settings } = await ensureJumpsellerDefaults(orgId, true);
 
@@ -48,11 +38,23 @@ export async function POST(request: Request) {
     );
   }
 
+  const credentials = await resolveStoreCredentials(orgId, store.id);
+  if (!credentials) {
+    return NextResponse.json(
+      {
+        error:
+          "No hay credenciales Jumpseller configuradas para esta empresa. Un Administrador debe ingresarlas en Configuración.",
+      },
+      { status: 503 }
+    );
+  }
+
   try {
     const summary = await syncJumpsellerProducts({
       organizationId: orgId,
       store,
       settings,
+      credentials,
       userId: auth.session.userId,
       triggerSource: "manual",
     });

@@ -6,10 +6,7 @@ import {
   getRolePermissions,
   verifyJumpsellerApiRequest,
 } from "@/lib/jumpseller/auth";
-import {
-  hasJumpsellerCredentials,
-  hasJumpsellerHooksToken,
-} from "@/lib/jumpseller/client";
+import { getStoreCredentialsStatus } from "@/lib/jumpseller/credentials";
 import type {
   JumpsellerBootstrapData,
   JumpsellerRole,
@@ -31,6 +28,8 @@ export async function GET(request: Request) {
     orgId,
     permissions.canManageConfig
   );
+
+  const credentialsStatus = await getStoreCredentialsStatus(orgId, store.id);
 
   const supabase = await createServerSupabaseClient();
 
@@ -195,8 +194,9 @@ export async function GET(request: Request) {
       role: session.jumpsellerRole,
       permissions,
     },
-    credentialsConfigured: hasJumpsellerCredentials(),
-    hooksTokenConfigured: hasJumpsellerHooksToken(),
+    credentialsConfigured: credentialsStatus.configured,
+    hooksTokenConfigured: credentialsStatus.hooks_token_configured,
+    credentialsStatus,
     store,
     settings,
     locations,

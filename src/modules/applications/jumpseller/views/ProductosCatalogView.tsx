@@ -210,7 +210,7 @@ export function ProductosCatalogView({
                 {bootstrap.kpis.products_total === 0
                   ? bootstrap.credentialsConfigured
                     ? "Ejecuta «Sincronizar catálogo» para importar los productos y variantes reales desde tu tienda Jumpseller."
-                    : "Configura JUMPSELLER_LOGIN y JUMPSELLER_AUTHTOKEN en el servidor y luego ejecuta «Sincronizar catálogo»."
+                    : "Un administrador debe pegar las credenciales de Jumpseller en Configuración y luego ejecutar «Sincronizar catálogo»."
                   : "Ajusta los filtros de búsqueda, categoría o estado."}
               </p>
             </div>

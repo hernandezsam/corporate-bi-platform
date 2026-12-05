@@ -1,4 +1,5 @@
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import type { JumpsellerResolvedCredentials } from "./credentials";
 import {
   fetchAllJumpsellerProducts,
   fetchJumpsellerLocations,
@@ -71,6 +72,7 @@ export async function syncJumpsellerProducts(params: {
   organizationId: string;
   store: JumpsellerStore;
   settings: InventorySettings;
+  credentials: JumpsellerResolvedCredentials;
   userId: string;
   triggerSource?: "manual" | "webhook" | "scheduled";
 }): Promise<SyncProductsSummary> {
@@ -78,6 +80,7 @@ export async function syncJumpsellerProducts(params: {
     organizationId,
     store,
     settings,
+    credentials,
     userId,
     triggerSource = "manual",
   } = params;
@@ -114,8 +117,8 @@ export async function syncJumpsellerProducts(params: {
 
   try {
     // 1. Metadata actualizada de la tienda
-    const storeInfo = await fetchJumpsellerStoreInfo();
-    const locResult = await fetchJumpsellerLocations();
+    const storeInfo = await fetchJumpsellerStoreInfo(credentials);
+    const locResult = await fetchJumpsellerLocations(credentials);
     multiLocationEnabled = locResult.supported && locResult.locations.length > 0;
 
     await supabase
@@ -212,7 +215,7 @@ export async function syncJumpsellerProducts(params: {
     }
 
     // 3. Descarga paginada del catálogo desde Jumpseller
-    const apiProducts = await fetchAllJumpsellerProducts(50);
+    const apiProducts = await fetchAllJumpsellerProducts(credentials, 50);
     const nowIso = new Date().toISOString();
 
     for (const p of apiProducts) {

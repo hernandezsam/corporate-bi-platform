@@ -5,12 +5,12 @@ import {
   hasJumpsellerRole,
   verifyJumpsellerApiRequest,
 } from "@/lib/jumpseller/auth";
+import { resolveStoreCredentials } from "@/lib/jumpseller/credentials";
 import {
   fetchJumpsellerLocations,
   fetchJumpsellerOrdersCount,
   fetchJumpsellerProductsCount,
   fetchJumpsellerStoreInfo,
-  hasJumpsellerCredentials,
 } from "@/lib/jumpseller/client";
 import type { JumpsellerConnectionTestResult } from "@/types/jumpseller";
 
@@ -32,12 +32,14 @@ export async function POST(request: Request) {
   const supabase = await createServerSupabaseClient();
   const checkedAt = new Date().toISOString();
 
-  if (!hasJumpsellerCredentials()) {
+  const creds = await resolveStoreCredentials(orgId, store.id);
+
+  if (!creds) {
     const result: JumpsellerConnectionTestResult = {
       ok: false,
       checked_at: checkedAt,
       error:
-        "Faltan las variables de entorno JUMPSELLER_LOGIN y JUMPSELLER_AUTHTOKEN en el servidor.",
+        "No hay credenciales configuradas para esta empresa. Pégalas en Configuración → Credenciales de Conexión Jumpseller.",
     };
     return NextResponse.json(result, { status: 200 });
   }
@@ -45,10 +47,10 @@ export async function POST(request: Request) {
   try {
     const [storeInfo, productsCount, ordersCount, locResult] =
       await Promise.all([
-        fetchJumpsellerStoreInfo(),
-        fetchJumpsellerProductsCount(),
-        fetchJumpsellerOrdersCount(),
-        fetchJumpsellerLocations(),
+        fetchJumpsellerStoreInfo(creds),
+        fetchJumpsellerProductsCount(creds),
+        fetchJumpsellerOrdersCount(creds),
+        fetchJumpsellerLocations(creds),
       ]);
 
     const storeName = storeInfo.name?.trim() || store.store_name;
@@ -81,6 +83,7 @@ export async function POST(request: Request) {
         items_processed: productsCount ?? 0,
         items_failed: 0,
         details: {
+          credentials_source: creds.source,
           store_code: storeCode,
           currency,
           products_count: productsCount,

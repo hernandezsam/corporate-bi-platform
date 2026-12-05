@@ -38,7 +38,7 @@ export interface JumpsellerStore {
   currency: string;
   sync_mode: JumpsellerSyncMode;
   multi_location_enabled: boolean;
-  credentials_source: "env" | "vault";
+  credentials_source: "env" | "vault" | "store_encrypted";
   last_products_sync_at: string | null;
   last_orders_sync_at: string | null;
   last_connection_check_at: string | null;
@@ -186,6 +186,14 @@ export interface JumpsellerRoleMember {
   is_inherited_admin: boolean;
 }
 
+export interface JumpsellerCredentialsStatus {
+  configured: boolean;
+  source: "store_encrypted" | "env" | "none";
+  login_hint: string | null;
+  hooks_token_configured: boolean;
+  updated_at: string | null;
+}
+
 export interface JumpsellerBootstrapData {
   organization: {
     id: string;
@@ -206,6 +214,7 @@ export interface JumpsellerBootstrapData {
   };
   credentialsConfigured: boolean;
   hooksTokenConfigured: boolean;
+  credentialsStatus: JumpsellerCredentialsStatus;
   store: JumpsellerStore;
   settings: InventorySettings;
   locations: InventoryLocation[];

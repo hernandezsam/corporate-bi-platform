@@ -1,13 +1,13 @@
+import crypto from "crypto";
+import type { JumpsellerResolvedCredentials } from "./credentials";
+
 /**
  * Cliente REST oficial de Jumpseller API v1 — EXCLUSIVO DE SERVIDOR.
  * Documentación de referencia: https://jumpseller.com/support/api/
  *
- * Reglas de seguridad y estabilidad:
- * - Nunca importar desde componentes de cliente ni exponer credenciales al navegador.
- * - Autenticación vía HTTP Basic Auth con JUMPSELLER_LOGIN y JUMPSELLER_AUTHTOKEN.
- * - Control conservador de tasa (<= 5 req/seg) y reintentos con exponential backoff
- *   ante 403 (Rate Limit Exceeded), 429 o errores transitorios 5xx.
- * - Fase 2 opera estrictamente en modo SOLO LECTURA.
+ * Soporta múltiples empresas/tiendas en paralelo recibiendo credenciales
+ * resueltas por tienda (cifradas en BD o fallback a variables de entorno),
+ * con limitador de tasa independiente por tienda y reintentos con exponential backoff.
  */
 
 const JUMPSELLER_API_BASE = "https://api.jumpseller.com/v1";
@@ -15,7 +15,7 @@ const MIN_REQUEST_INTERVAL_MS = 210;
 const REQUEST_TIMEOUT_MS = 15_000;
 const MAX_RETRIES = 3;
 
-let lastRequestAt = 0;
+const lastRequestByStore = new Map<string, number>();
 
 export interface JumpsellerApiStoreInfo {
   code?: string;
@@ -93,56 +93,55 @@ export class JumpsellerApiError extends Error {
   }
 }
 
-export function hasJumpsellerCredentials(): boolean {
-  if (typeof window !== "undefined") return false;
-  return Boolean(
-    process.env.JUMPSELLER_LOGIN?.trim() &&
-      process.env.JUMPSELLER_AUTHTOKEN?.trim()
-  );
-}
-
-export function hasJumpsellerHooksToken(): boolean {
-  if (typeof window !== "undefined") return false;
-  return Boolean(process.env.JUMPSELLER_HOOKS_TOKEN?.trim());
-}
-
-function getAuthHeader(): string {
+function buildAuthHeader(creds: JumpsellerResolvedCredentials): string {
   if (typeof window !== "undefined") {
     throw new Error(
       "Error de seguridad: el cliente Jumpseller solo puede ejecutarse en el servidor."
     );
   }
-  const login = process.env.JUMPSELLER_LOGIN?.trim();
-  const token = process.env.JUMPSELLER_AUTHTOKEN?.trim();
-  if (!login || !token) {
+  if (!creds.login?.trim() || !creds.authtoken?.trim()) {
     throw new JumpsellerApiError(
-      "No hay credenciales configuradas en el servidor (JUMPSELLER_LOGIN y JUMPSELLER_AUTHTOKEN).",
+      "Faltan credenciales válidas de conexión para esta tienda Jumpseller.",
       503,
       "MISSING_CREDENTIALS"
     );
   }
-  const encoded = Buffer.from(`${login}:${token}`, "utf-8").toString("base64");
+  const encoded = Buffer.from(
+    `${creds.login.trim()}:${creds.authtoken.trim()}`,
+    "utf-8"
+  ).toString("base64");
   return `Basic ${encoded}`;
+}
+
+function getBucketKey(creds: JumpsellerResolvedCredentials): string {
+  return crypto
+    .createHash("sha256")
+    .update(creds.login.trim().toLowerCase())
+    .digest("hex")
+    .slice(0, 16);
 }
 
 async function sleep(ms: number) {
   await new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function throttle() {
+async function throttle(bucketKey: string) {
   const now = Date.now();
-  const wait = MIN_REQUEST_INTERVAL_MS - (now - lastRequestAt);
+  const prev = lastRequestByStore.get(bucketKey) ?? 0;
+  const wait = MIN_REQUEST_INTERVAL_MS - (now - prev);
   if (wait > 0) {
     await sleep(wait);
   }
-  lastRequestAt = Date.now();
+  lastRequestByStore.set(bucketKey, Date.now());
 }
 
 async function jumpsellerGet<T>(
+  creds: JumpsellerResolvedCredentials,
   path: string,
   params?: Record<string, string | number>
 ): Promise<T> {
-  const authHeader = getAuthHeader();
+  const authHeader = buildAuthHeader(creds);
+  const bucketKey = getBucketKey(creds);
   const url = new URL(`${JUMPSELLER_API_BASE}${path}`);
   if (params) {
     for (const [key, value] of Object.entries(params)) {
@@ -153,7 +152,7 @@ async function jumpsellerGet<T>(
   let attempt = 0;
   while (true) {
     attempt++;
-    await throttle();
+    await throttle(bucketKey);
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
@@ -190,7 +189,7 @@ async function jumpsellerGet<T>(
 
       if (res.status === 401) {
         throw new JumpsellerApiError(
-          "Credenciales de Jumpseller rechazadas (401). Verifica JUMPSELLER_LOGIN y JUMPSELLER_AUTHTOKEN.",
+          "Credenciales de Jumpseller rechazadas (401). Verifica el API Login y Auth Token de esta tienda.",
           401,
           "UNAUTHORIZED"
         );
@@ -236,28 +235,40 @@ export function assertJumpsellerWriteAllowed(syncMode: string) {
   }
 }
 
-export async function fetchJumpsellerStoreInfo(): Promise<JumpsellerApiStoreInfo> {
+export async function fetchJumpsellerStoreInfo(
+  creds: JumpsellerResolvedCredentials
+): Promise<JumpsellerApiStoreInfo> {
   const raw = await jumpsellerGet<
     { store?: JumpsellerApiStoreInfo } | JumpsellerApiStoreInfo
-  >("/store/info.json");
+  >(creds, "/store/info.json");
   if (raw && typeof raw === "object" && "store" in raw && raw.store) {
     return raw.store;
   }
   return raw as JumpsellerApiStoreInfo;
 }
 
-export async function fetchJumpsellerProductsCount(): Promise<number | null> {
+export async function fetchJumpsellerProductsCount(
+  creds: JumpsellerResolvedCredentials
+): Promise<number | null> {
   try {
-    const raw = await jumpsellerGet<{ count?: number }>("/products/count.json");
+    const raw = await jumpsellerGet<{ count?: number }>(
+      creds,
+      "/products/count.json"
+    );
     return typeof raw?.count === "number" ? raw.count : null;
   } catch {
     return null;
   }
 }
 
-export async function fetchJumpsellerOrdersCount(): Promise<number | null> {
+export async function fetchJumpsellerOrdersCount(
+  creds: JumpsellerResolvedCredentials
+): Promise<number | null> {
   try {
-    const raw = await jumpsellerGet<{ count?: number }>("/orders/count.json");
+    const raw = await jumpsellerGet<{ count?: number }>(
+      creds,
+      "/orders/count.json"
+    );
     return typeof raw?.count === "number" ? raw.count : null;
   } catch {
     return null;
@@ -268,14 +279,16 @@ export async function fetchJumpsellerOrdersCount(): Promise<number | null> {
  * Multi-Location Inventory depende del plan de Jumpseller.
  * Si el endpoint responde 403/404, se reporta supported: false sin fallar.
  */
-export async function fetchJumpsellerLocations(): Promise<{
+export async function fetchJumpsellerLocations(
+  creds: JumpsellerResolvedCredentials
+): Promise<{
   supported: boolean;
   locations: JumpsellerApiLocation[];
 }> {
   try {
     const raw = await jumpsellerGet<
       ({ location?: JumpsellerApiLocation } | JumpsellerApiLocation)[]
-    >("/locations.json");
+    >(creds, "/locations.json");
 
     if (!Array.isArray(raw)) {
       return { supported: false, locations: [] };
@@ -283,7 +296,10 @@ export async function fetchJumpsellerLocations(): Promise<{
 
     const locations = raw
       .map((entry) =>
-        entry && typeof entry === "object" && "location" in entry && entry.location
+        entry &&
+        typeof entry === "object" &&
+        "location" in entry &&
+        entry.location
           ? entry.location
           : (entry as JumpsellerApiLocation)
       )
@@ -302,13 +318,14 @@ export async function fetchJumpsellerLocations(): Promise<{
 }
 
 export async function fetchJumpsellerProductsPage(
+  creds: JumpsellerResolvedCredentials,
   page: number,
   limit = 100
 ): Promise<JumpsellerApiProduct[]> {
   const safeLimit = Math.min(100, Math.max(1, limit));
   const raw = await jumpsellerGet<
     ({ product?: JumpsellerApiProduct } | JumpsellerApiProduct)[]
-  >("/products.json", { page, limit: safeLimit });
+  >(creds, "/products.json", { page, limit: safeLimit });
 
   if (!Array.isArray(raw)) return [];
 
@@ -322,13 +339,14 @@ export async function fetchJumpsellerProductsPage(
 }
 
 export async function fetchAllJumpsellerProducts(
+  creds: JumpsellerResolvedCredentials,
   maxPages = 50
 ): Promise<JumpsellerApiProduct[]> {
   const all: JumpsellerApiProduct[] = [];
   const limit = 100;
 
   for (let page = 1; page <= maxPages; page++) {
-    const batch = await fetchJumpsellerProductsPage(page, limit);
+    const batch = await fetchJumpsellerProductsPage(creds, page, limit);
     if (batch.length === 0) break;
     all.push(...batch);
     if (batch.length < limit) break;

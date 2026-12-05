@@ -124,17 +124,23 @@ export function DashboardOverviewView({
         </div>
 
         {!data.credentialsConfigured && (
-          <div className="mt-4 rounded-xl border border-amber-300/35 bg-amber-500/15 px-3.5 py-2.5 text-xs text-amber-100">
-            Para sincronizar tu tienda real, define{" "}
-            <code className="rounded bg-black/30 px-1 py-0.5 font-mono text-[11px]">
-              JUMPSELLER_LOGIN
-            </code>{" "}
-            y{" "}
-            <code className="rounded bg-black/30 px-1 py-0.5 font-mono text-[11px]">
-              JUMPSELLER_AUTHTOKEN
-            </code>{" "}
-            en el entorno del servidor (`.env.local` o Render) y ejecuta{" "}
-            <strong>Probar conexión</strong> en Configuración.
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300/35 bg-amber-500/15 px-3.5 py-2.5 text-xs text-amber-100">
+            <span>
+              Esta empresa aún no tiene credenciales de Jumpseller conectadas.
+              Un administrador puede pegar el <strong>API Login</strong> y{" "}
+              <strong>Auth Token</strong> en <strong>Configuración</strong>{" "}
+              (se guardan cifradas por empresa con AES-256-GCM).
+            </span>
+            {currentUser.permissions.canManageConfig && (
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => onNavigate("configuracion")}
+                className="h-7 bg-amber-400 text-[11px] font-semibold text-[#0D1B2A] hover:bg-amber-300"
+              >
+                Configurar credenciales
+              </Button>
+            )}
           </div>
         )}
       </div>

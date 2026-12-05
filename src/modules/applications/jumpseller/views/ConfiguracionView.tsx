@@ -3,12 +3,14 @@
 import { useState } from "react";
 import {
   CheckCircle2,
+  KeyRound,
   Loader2,
   Lock,
   PlugZap,
   RefreshCw,
   Save,
   ShieldCheck,
+  Trash2,
   Users,
   XCircle,
 } from "lucide-react";
@@ -57,6 +59,13 @@ export function ConfiguracionView({
   const [testResult, setTestResult] =
     useState<JumpsellerConnectionTestResult | null>(null);
 
+  // Formulario seguro de credenciales (write-only: nunca precarga secretos desde el servidor)
+  const [apiLogin, setApiLogin] = useState("");
+  const [apiAuthToken, setApiAuthToken] = useState("");
+  const [hooksToken, setHooksToken] = useState("");
+  const [savingCreds, setSavingCreds] = useState(false);
+  const [deletingCreds, setDeletingCreds] = useState(false);
+
   const [storeName, setStoreName] = useState(data.store.store_name);
   const [alertDaysText, setAlertDaysText] = useState(
     data.settings.expiration_alert_days.join(", ")
@@ -74,6 +83,87 @@ export function ConfiguracionView({
   );
   const [savingSettings, setSavingSettings] = useState(false);
   const [savingRoleUserId, setSavingRoleUserId] = useState<string | null>(null);
+
+  async function handleSaveCredentials(e: React.FormEvent) {
+    e.preventDefault();
+    setSavingCreds(true);
+    setTestResult(null);
+    try {
+      const res = await jumpsellerFetch<{
+        ok: boolean;
+        testResult: JumpsellerConnectionTestResult | null;
+      }>(moduleId, "/api/jumpseller/credentials", {
+        method: "POST",
+        body: JSON.stringify({
+          login: apiLogin.trim(),
+          authtoken: apiAuthToken.trim(),
+          hooks_token: hooksToken.trim() || undefined,
+          test_after_save: true,
+        }),
+      });
+
+      // Limpiar inmediatamente los campos del navegador
+      setApiLogin("");
+      setApiAuthToken("");
+      setHooksToken("");
+
+      if (res.testResult) {
+        setTestResult(res.testResult);
+        if (res.testResult.ok) {
+          onNotify(
+            "success",
+            `Credenciales cifradas guardadas y conexión verificada con ${res.testResult.store?.name || "Jumpseller"}.`
+          );
+        } else {
+          onNotify(
+            "error",
+            `Credenciales guardadas, pero la prueba de conexión falló: ${res.testResult.error || "revisa los valores"}`
+          );
+        }
+      } else {
+        onNotify("success", "Credenciales cifradas guardadas correctamente.");
+      }
+
+      await onRefresh();
+    } catch (err) {
+      onNotify(
+        "error",
+        err instanceof Error
+          ? err.message
+          : "No se pudieron guardar las credenciales."
+      );
+    } finally {
+      setSavingCreds(false);
+    }
+  }
+
+  async function handleDeleteCredentials() {
+    if (
+      !window.confirm(
+        `¿Eliminar las credenciales Jumpseller guardadas para "${data.organization.name}"?`
+      )
+    ) {
+      return;
+    }
+    setDeletingCreds(true);
+    setTestResult(null);
+    try {
+      await jumpsellerFetch(moduleId, "/api/jumpseller/credentials", {
+        method: "DELETE",
+      });
+      onNotify("success", "Credenciales guardadas eliminadas.");
+      await onRefresh();
+    } catch (err) {
+      onNotify(
+        "error",
+        err instanceof Error
+          ? err.message
+          : "No se pudieron eliminar las credenciales."
+      );
+    } finally {
+      setDeletingCreds(false);
+    }
+  }
 
   async function handleTestConnection() {
     setTesting(true);
@@ -169,15 +259,17 @@ export function ConfiguracionView({
     }
   }
 
+  const credStatus = data.credentialsStatus;
+
   return (
     <div className="space-y-5">
-      {/* 1. Conexión API Jumpseller y Política de Sincronización */}
+      {/* 1. Conexión API Jumpseller y Credenciales Multi-Empresa */}
       <Card className="border-slate-200/90">
         <CardHeader className="pb-3 border-b border-slate-100">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <CardTitle className="flex items-center gap-2 text-sm font-semibold text-[#0D1B2A]">
               <PlugZap className="h-4 w-4 text-[#159F91]" />
-              Conexión API Jumpseller (Servidor Seguro)
+              Conexión API Jumpseller · {data.organization.name}
             </CardTitle>
             <div className="flex flex-wrap items-center gap-2">
               {isAdmin && (
@@ -185,7 +277,7 @@ export function ConfiguracionView({
                   type="button"
                   size="sm"
                   variant="outline"
-                  disabled={testing}
+                  disabled={testing || !credStatus.configured}
                   onClick={handleTestConnection}
                   className="h-8 text-xs"
                 >
@@ -201,7 +293,7 @@ export function ConfiguracionView({
                 <Button
                   type="button"
                   size="sm"
-                  disabled={syncing || !data.credentialsConfigured}
+                  disabled={syncing || !credStatus.configured}
                   onClick={onSyncProducts}
                   className="h-8 bg-[#0D1B2A] text-xs hover:bg-[#159F91]"
                 >
@@ -222,16 +314,30 @@ export function ConfiguracionView({
                 <span className="font-semibold text-slate-700">
                   Credenciales API
                 </span>
-                {data.credentialsConfigured ? (
+                {credStatus.configured ? (
                   <CheckCircle2 className="h-4 w-4 text-emerald-600" />
                 ) : (
                   <XCircle className="h-4 w-4 text-amber-500" />
                 )}
               </div>
               <p className="text-[11px] text-slate-500">
-                {data.credentialsConfigured
-                  ? "JUMPSELLER_LOGIN y JUMPSELLER_AUTHTOKEN presentes en el servidor (nunca expuestas al navegador)."
-                  : "Faltan JUMPSELLER_LOGIN y JUMPSELLER_AUTHTOKEN en .env.local o Render."}
+                {credStatus.source === "store_encrypted" ? (
+                  <>
+                    <strong>Propias cifradas (AES-256-GCM)</strong> · Login:{" "}
+                    <code className="font-mono text-slate-700">
+                      {credStatus.login_hint}
+                    </code>
+                  </>
+                ) : credStatus.source === "env" ? (
+                  <>
+                    Usando respaldo del servidor (.env) · Login:{" "}
+                    <code className="font-mono text-slate-700">
+                      {credStatus.login_hint}
+                    </code>
+                  </>
+                ) : (
+                  "Sin credenciales configuradas para esta empresa."
+                )}
               </p>
             </div>
 
@@ -240,16 +346,16 @@ export function ConfiguracionView({
                 <span className="font-semibold text-slate-700">
                   Webhooks HMAC SHA-256
                 </span>
-                {data.hooksTokenConfigured ? (
+                {credStatus.hooks_token_configured ? (
                   <CheckCircle2 className="h-4 w-4 text-emerald-600" />
                 ) : (
                   <Lock className="h-4 w-4 text-slate-400" />
                 )}
               </div>
               <p className="text-[11px] text-slate-500">
-                {data.hooksTokenConfigured
-                  ? "JUMPSELLER_HOOKS_TOKEN configurado (se activará en Fase 4)."
-                  : "Opcional hasta Fase 4: define JUMPSELLER_HOOKS_TOKEN para validar firmas HMAC."}
+                {credStatus.hooks_token_configured
+                  ? "Hooks Token guardado (cifrado en servidor, listo para Fase 4)."
+                  : "Opcional hasta Fase 4: puedes pegarlo abajo cuando habilites webhooks."}
               </p>
             </div>
 
@@ -267,6 +373,119 @@ export function ConfiguracionView({
               </p>
             </div>
           </div>
+
+          {/* Formulario seguro para que Administradores peguen credenciales por empresa */}
+          {isAdmin && (
+            <form
+              onSubmit={handleSaveCredentials}
+              className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 space-y-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <KeyRound className="h-4 w-4 text-[#159F91]" />
+                  <h4 className="text-xs font-bold text-[#0D1B2A]">
+                    {credStatus.source === "store_encrypted"
+                      ? "Rotar / Actualizar credenciales de esta empresa"
+                      : "Conectar tienda Jumpseller de esta empresa"}
+                  </h4>
+                </div>
+                {credStatus.source === "store_encrypted" && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={deletingCreds}
+                    onClick={handleDeleteCredentials}
+                    className="h-7 border-red-200 text-[11px] text-red-600 hover:bg-red-50 hover:text-red-700"
+                  >
+                    {deletingCreds ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <Trash2 className="h-3 w-3" />
+                    )}
+                    Eliminar credenciales guardadas
+                  </Button>
+                )}
+              </div>
+
+              <p className="text-[11px] text-slate-600">
+                Obtén el <strong>Login</strong> y el <strong>Auth Token</strong>{" "}
+                en tu panel de Jumpseller (<em>Cuenta / Configuración → API</em>
+                ). Las credenciales se cifran con{" "}
+                <strong>AES-256-GCM</strong> en el servidor, quedan aisladas
+                exclusivamente para <strong>{data.organization.name}</strong> y
+                nunca vuelven a exponerse en el navegador.
+              </p>
+
+              <div className="grid gap-3 md:grid-cols-3">
+                <div className="space-y-1">
+                  <Label htmlFor="js-api-login" className="text-xs">
+                    API Login *
+                  </Label>
+                  <Input
+                    id="js-api-login"
+                    type="text"
+                    autoComplete="off"
+                    required
+                    placeholder="Pega tu Login de Jumpseller"
+                    value={apiLogin}
+                    onChange={(e) => setApiLogin(e.target.value)}
+                    className="h-9 bg-white font-mono text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="js-api-token" className="text-xs">
+                    API Auth Token *
+                  </Label>
+                  <Input
+                    id="js-api-token"
+                    type="password"
+                    autoComplete="new-password"
+                    required
+                    placeholder="••••••••••••••••••••"
+                    value={apiAuthToken}
+                    onChange={(e) => setApiAuthToken(e.target.value)}
+                    className="h-9 bg-white font-mono text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="js-hooks-token" className="text-xs">
+                    Hooks Token (opcional)
+                  </Label>
+                  <Input
+                    id="js-hooks-token"
+                    type="password"
+                    autoComplete="new-password"
+                    placeholder="Para webhooks HMAC (Fase 4)"
+                    value={hooksToken}
+                    onChange={(e) => setHooksToken(e.target.value)}
+                    className="h-9 bg-white font-mono text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <span className="text-[11px] text-slate-500">
+                  {credStatus.updated_at
+                    ? `Última actualización de credenciales: ${formatDateTime(credStatus.updated_at)}`
+                    : "Al clonar este módulo a otra empresa, cada empresa conecta su propia tienda Jumpseller."}
+                </span>
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={savingCreds || !apiLogin.trim() || !apiAuthToken.trim()}
+                  className="h-8 bg-[#159F91] text-xs text-white hover:bg-[#0F7E73]"
+                >
+                  {savingCreds ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Save className="h-3.5 w-3.5" />
+                  )}
+                  Guardar cifrado y probar conexión
+                </Button>
+              </div>
+            </form>
+          )}
 
           {testResult && (
             <div
