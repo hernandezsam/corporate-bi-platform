@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { verifyJumpsellerApiRequest } from "@/lib/jumpseller/auth";
+import { fetchAllOrgRows } from "@/lib/jumpseller/reports-engine";
 import type {
   InventoryMovementItem,
   InventoryMovementType,
@@ -48,24 +49,35 @@ export async function GET(request: Request) {
     query = query.lte("created_at", `${toDate}T23:59:59.999Z`);
   }
 
-  const [movRes, varRes, prodRes, locRes, lotRes] = await Promise.all([
+  const [movRes, varData, prodData, locRes, lotData] = await Promise.all([
     query,
-    supabase
-      .from("jumpseller_variants")
-      .select("id, product_id, sku, option_summary")
-      .eq("organization_id", orgId),
-    supabase
-      .from("jumpseller_products")
-      .select("id, name")
-      .eq("organization_id", orgId),
+    fetchAllOrgRows<{
+      id: string;
+      product_id: string;
+      sku: string | null;
+      option_summary: string | null;
+    }>(
+      supabase,
+      "jumpseller_variants",
+      orgId,
+      "id, product_id, sku, option_summary"
+    ),
+    fetchAllOrgRows<{ id: string; name: string }>(
+      supabase,
+      "jumpseller_products",
+      orgId,
+      "id, name"
+    ),
     supabase
       .from("inventory_locations")
       .select("id, name")
       .eq("organization_id", orgId),
-    supabase
-      .from("inventory_lots")
-      .select("id, lot_code")
-      .eq("organization_id", orgId),
+    fetchAllOrgRows<{ id: string; lot_code: string }>(
+      supabase,
+      "inventory_lots",
+      orgId,
+      "id, lot_code"
+    ),
   ]);
 
   if (movRes.error) {
@@ -90,10 +102,10 @@ export async function GET(request: Request) {
   }
 
   const prodMap = new Map(
-    (prodRes.data ?? []).map((p) => [String(p.id), String(p.name)])
+    prodData.map((p) => [String(p.id), String(p.name)])
   );
   const varMap = new Map(
-    (varRes.data ?? []).map((v) => [
+    varData.map((v) => [
       String(v.id),
       {
         product_id: String(v.product_id),
@@ -106,7 +118,7 @@ export async function GET(request: Request) {
     (locRes.data ?? []).map((l) => [String(l.id), String(l.name)])
   );
   const lotMap = new Map(
-    (lotRes.data ?? []).map((l) => [String(l.id), String(l.lot_code)])
+    lotData.map((l) => [String(l.id), String(l.lot_code)])
   );
 
   const movements: InventoryMovementItem[] = (movRes.data ?? [])

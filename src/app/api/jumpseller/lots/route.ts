@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { verifyJumpsellerApiRequest } from "@/lib/jumpseller/auth";
+import { fetchAllOrgRows } from "@/lib/jumpseller/reports-engine";
 import type {
   FefoSuggestionItem,
   InventoryLotItem,
@@ -43,26 +44,44 @@ export async function GET(request: Request) {
     });
   }
 
-  const [lotsRes, variantsRes, productsRes, locsRes] = await Promise.all([
-    supabase
-      .from("inventory_lots")
-      .select("*")
-      .eq("organization_id", orgId)
-      .order("expiration_date", { ascending: true, nullsFirst: false })
-      .order("received_date", { ascending: true }),
-    supabase
-      .from("jumpseller_variants")
-      .select("id, product_id, sku, option_summary, cost")
-      .eq("organization_id", orgId),
-    supabase
-      .from("jumpseller_products")
-      .select("id, name")
-      .eq("organization_id", orgId),
+  const [lotsData, variantsData, productsData, locsRes] = await Promise.all([
+    fetchAllOrgRows<Record<string, unknown>>(
+      supabase,
+      "inventory_lots",
+      orgId,
+      "*"
+    ),
+    fetchAllOrgRows<{
+      id: string;
+      product_id: string;
+      sku: string | null;
+      option_summary: string | null;
+      cost: number | null;
+    }>(
+      supabase,
+      "jumpseller_variants",
+      orgId,
+      "id, product_id, sku, option_summary, cost"
+    ),
+    fetchAllOrgRows<{ id: string; name: string }>(
+      supabase,
+      "jumpseller_products",
+      orgId,
+      "id, name"
+    ),
     supabase
       .from("inventory_locations")
       .select("id, name")
       .eq("organization_id", orgId),
   ]);
+
+  // Ordenar FEFO: fecha de vencimiento más próxima primero (sin fecha al final), luego fecha recepción
+  lotsData.sort((a, b) => {
+    const expA = a.expiration_date ? String(a.expiration_date) : "9999-12-31";
+    const expB = b.expiration_date ? String(b.expiration_date) : "9999-12-31";
+    if (expA !== expB) return expA.localeCompare(expB);
+    return String(a.received_date ?? "").localeCompare(String(b.received_date ?? ""));
+  });
 
   const userNameMap = new Map<string, string>();
   try {
@@ -82,10 +101,10 @@ export async function GET(request: Request) {
   }
 
   const prodMap = new Map(
-    (productsRes.data ?? []).map((p) => [String(p.id), String(p.name)])
+    productsData.map((p) => [String(p.id), String(p.name)])
   );
   const varMap = new Map(
-    (variantsRes.data ?? []).map((v) => [
+    variantsData.map((v) => [
       String(v.id),
       {
         product_id: String(v.product_id),
@@ -99,7 +118,7 @@ export async function GET(request: Request) {
     (locsRes.data ?? []).map((l) => [String(l.id), String(l.name)])
   );
 
-  const allLots: InventoryLotItem[] = (lotsRes.data ?? []).map((l) => {
+  const allLots: InventoryLotItem[] = lotsData.map((l) => {
     const vInfo = varMap.get(String(l.variant_id));
     const prodId = vInfo?.product_id ?? "";
     const exp = l.expiration_date ? String(l.expiration_date) : null;

@@ -4,6 +4,7 @@ import {
   ensureJumpsellerDefaults,
   verifyJumpsellerApiRequest,
 } from "@/lib/jumpseller/auth";
+import { fetchAllOrgRows } from "@/lib/jumpseller/reports-engine";
 import type { InventoryStockRow } from "@/types/jumpseller";
 
 export async function GET(request: Request) {
@@ -23,33 +24,60 @@ export async function GET(request: Request) {
 
   const supabase = await createServerSupabaseClient();
 
-  const [productsRes, variantsRes, balancesRes, lotsRes] = await Promise.all([
-    supabase
-      .from("jumpseller_products")
-      .select("id, name, category_name")
-      .eq("organization_id", orgId),
-    supabase
-      .from("jumpseller_variants")
-      .select(
-        "id, product_id, sku, option_summary, price, cost, min_stock, track_lots, published_stock"
-      )
-      .eq("organization_id", orgId)
-      .eq("active", true),
-    supabase
-      .from("inventory_balances")
-      .select(
-        "variant_id, location_id, physical_qty, reserved_qty, blocked_qty, available_qty, published_qty"
-      )
-      .eq("organization_id", orgId),
-    supabase
-      .from("inventory_lots")
-      .select("variant_id, location_id, expiration_date, available_qty, status")
-      .eq("organization_id", orgId)
-      .gt("available_qty", 0),
+  const [productsData, variantsData, balancesData, lotsData] = await Promise.all([
+    fetchAllOrgRows<{ id: string; name: string; category_name: string | null }>(
+      supabase,
+      "jumpseller_products",
+      orgId,
+      "id, name, category_name"
+    ),
+    fetchAllOrgRows<{
+      id: string;
+      product_id: string;
+      sku: string | null;
+      option_summary: string | null;
+      price: number | null;
+      cost: number | null;
+      min_stock: number | null;
+      track_lots: boolean | null;
+      published_stock: number | null;
+      active: boolean;
+    }>(
+      supabase,
+      "jumpseller_variants",
+      orgId,
+      "id, product_id, sku, option_summary, price, cost, min_stock, track_lots, published_stock, active"
+    ),
+    fetchAllOrgRows<{
+      variant_id: string;
+      location_id: string;
+      physical_qty: number | null;
+      reserved_qty: number | null;
+      blocked_qty: number | null;
+      available_qty: number | null;
+      published_qty: number | null;
+    }>(
+      supabase,
+      "inventory_balances",
+      orgId,
+      "variant_id, location_id, physical_qty, reserved_qty, blocked_qty, available_qty, published_qty"
+    ),
+    fetchAllOrgRows<{
+      variant_id: string;
+      location_id: string;
+      expiration_date: string | null;
+      available_qty: number | null;
+      status: string;
+    }>(
+      supabase,
+      "inventory_lots",
+      orgId,
+      "variant_id, location_id, expiration_date, available_qty, status"
+    ),
   ]);
 
   const prodMap = new Map(
-    (productsRes.data ?? []).map((p) => [
+    productsData.map((p) => [
       String(p.id),
       { name: String(p.name), category: String(p.category_name || "Sin categoría") },
     ])
@@ -63,7 +91,8 @@ export async function GET(request: Request) {
     string,
     { count: number; nextExp: string | null }
   >();
-  for (const l of lotsRes.data ?? []) {
+  for (const l of lotsData) {
+    if (Number(l.available_qty ?? 0) <= 0) continue;
     const key = `${l.variant_id}||${l.location_id}`;
     const cur = lotMetaByKey.get(key) ?? { count: 0, nextExp: null };
     cur.count++;
@@ -86,7 +115,7 @@ export async function GET(request: Request) {
     }[]
   >();
 
-  for (const b of balancesRes.data ?? []) {
+  for (const b of balancesData) {
     const vid = String(b.variant_id);
     const arr = balByVariant.get(vid) ?? [];
     arr.push({
@@ -102,7 +131,8 @@ export async function GET(request: Request) {
 
   const rows: InventoryStockRow[] = [];
 
-  for (const v of variantsRes.data ?? []) {
+  for (const v of variantsData) {
+    if (!v.active) continue;
     const vid = String(v.id);
     const pid = String(v.product_id);
     const prod = prodMap.get(pid);
@@ -157,6 +187,8 @@ export async function GET(request: Request) {
       if (locationFilter !== "ALL" && r.location_id !== locationFilter) {
         return false;
       }
+      if (condition === "has_physical" && r.physical_qty <= 0) return false;
+      if (condition === "has_lots" && r.active_lots_count <= 0) return false;
       if (condition === "out_of_stock" && r.available_qty > 0) return false;
       if (
         condition === "low_stock" &&
@@ -173,7 +205,13 @@ export async function GET(request: Request) {
       }
       return true;
     })
-    .sort((a, b) => a.product_name.localeCompare(b.product_name));
+    .sort((a, b) => {
+      // Mostrar primero registros con stock físico o lotes activos para visibilidad operativa inmediata
+      const aActive = a.physical_qty > 0 || a.active_lots_count > 0 ? 1 : 0;
+      const bActive = b.physical_qty > 0 || b.active_lots_count > 0 ? 1 : 0;
+      if (aActive !== bActive) return bActive - aActive;
+      return a.product_name.localeCompare(b.product_name);
+    });
 
   return NextResponse.json({ rows: filtered, total: filtered.length });
 }

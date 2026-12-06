@@ -97,6 +97,7 @@ export function InventarioView({
   const [expirationDate, setExpirationDate] = useState("");
   const [selectedLotId, setSelectedLotId] = useState("");
   const [notes, setNotes] = useState("");
+  const [modalVariantSearch, setModalVariantSearch] = useState("");
 
   // Lotes del producto seleccionado y sugerencia FEFO en tiempo real
   const [variantLots, setVariantLots] = useState<InventoryLotItem[]>([]);
@@ -183,6 +184,17 @@ export function InventarioView({
     return Array.from(map.values());
   }, [rows]);
 
+  const filteredModalVariants = useMemo(() => {
+    const q = modalVariantSearch.trim().toLowerCase();
+    if (!q) return uniqueVariants;
+    return uniqueVariants.filter((v) => {
+      if (v.variant_id === variantId) return true;
+      return `${v.product_name} ${v.variant_sku} ${v.variant_option}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [uniqueVariants, modalVariantSearch, variantId]);
+
   const selectedRow = useMemo(
     () =>
       rows.find(
@@ -211,6 +223,7 @@ export function InventarioView({
     setExpirationDate("");
     setSelectedLotId("");
     setNotes("");
+    setModalVariantSearch("");
     setOpOpen(true);
   }
 
@@ -303,6 +316,8 @@ export function InventarioView({
               className="h-9 rounded-md border border-slate-200 bg-white px-2.5 text-xs"
             >
               <option value="ALL">Todas las condiciones</option>
+              <option value="has_physical">Con stock físico (&gt; 0)</option>
+              <option value="has_lots">Con lotes activos</option>
               <option value="out_of_stock">Sin stock disponible</option>
               <option value="low_stock">Bajo stock mínimo</option>
               <option value="blocked">Con stock bloqueado</option>
@@ -579,15 +594,27 @@ export function InventarioView({
               </div>
             </div>
 
-            <div className="space-y-1">
-              <Label>Producto / Variante (SKU) *</Label>
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <Label>Producto / Variante (SKU) *</Label>
+                <span className="text-[10px] text-slate-400">
+                  {filteredModalVariants.length} de {uniqueVariants.length}
+                </span>
+              </div>
+              <Input
+                type="search"
+                placeholder="Filtrar producto o SKU en la lista..."
+                value={modalVariantSearch}
+                onChange={(e) => setModalVariantSearch(e.target.value)}
+                className="h-8 text-xs"
+              />
               <select
                 required
                 value={variantId}
                 onChange={(e) => setVariantId(e.target.value)}
                 className="flex h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs"
               >
-                {uniqueVariants.map((v) => (
+                {filteredModalVariants.slice(0, 300).map((v) => (
                   <option key={v.variant_id} value={v.variant_id}>
                     {v.product_name} — {v.variant_option} ({v.variant_sku || "Sin SKU"})
                   </option>
@@ -671,6 +698,28 @@ export function InventarioView({
                     )}
                   </p>
                 </div>
+                {variantLots.length > 0 && (
+                  <div className="sm:col-span-3 space-y-1 border-t border-slate-200 pt-2">
+                    <Label className="text-[11px]">
+                      Lote a cuadrar (opcional — si queda automático ajusta FEFO / crea lote de ajuste)
+                    </Label>
+                    <select
+                      value={selectedLotId}
+                      onChange={(e) => setSelectedLotId(e.target.value)}
+                      className="flex h-8 w-full rounded-md border border-slate-200 bg-white px-2 text-xs"
+                    >
+                      <option value="">
+                        Automático (cuadra lotes FEFO automáticamente)
+                      </option>
+                      {variantLots.map((l) => (
+                        <option key={l.id} value={l.id}>
+                          {l.lot_code} · Vence: {l.expiration_date ?? "Sin venc."} ·
+                          Disp: {formatQty(l.available_qty)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
               </div>
             ) : (
               <div className="grid gap-3 sm:grid-cols-2">

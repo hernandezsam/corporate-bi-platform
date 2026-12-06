@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { verifyJumpsellerApiRequest } from "@/lib/jumpseller/auth";
+import { fetchAllOrgRows } from "@/lib/jumpseller/reports-engine";
 import type {
   InventoryBalance,
   JumpsellerProduct,
@@ -23,42 +24,35 @@ export async function GET(request: Request) {
 
   const supabase = await createServerSupabaseClient();
 
-  const [productsRes, variantsRes, balancesRes, locationsRes] =
+  const [productsData, variantsData, balancesData, locationsRes] =
     await Promise.all([
-      supabase
-        .from("jumpseller_products")
-        .select(
-          "id, organization_id, store_id, jumpseller_product_id, name, description, permalink, sku, category_name, categories_json, brand, image_url, images_json, price, compare_at_price, cost, status, stock_unlimited, published_stock, has_variants, synced_at, updated_at"
-        )
-        .eq("organization_id", orgId)
-        .order("name", { ascending: true }),
-      supabase
-        .from("jumpseller_variants")
-        .select(
-          "id, organization_id, store_id, product_id, jumpseller_variant_id, is_default, sku, barcode, option_summary, options_json, price, compare_at_price, cost, published_stock, stock_unlimited, min_stock, track_lots, active, synced_at"
-        )
-        .eq("organization_id", orgId)
-        .eq("active", true)
-        .order("is_default", { ascending: false })
-        .order("option_summary", { ascending: true }),
-      supabase
-        .from("inventory_balances")
-        .select(
-          "id, organization_id, variant_id, location_id, physical_qty, reserved_qty, blocked_qty, available_qty, published_qty, last_reconciled_at"
-        )
-        .eq("organization_id", orgId),
+      fetchAllOrgRows<Record<string, unknown>>(
+        supabase,
+        "jumpseller_products",
+        orgId,
+        "id, organization_id, store_id, jumpseller_product_id, name, description, permalink, sku, category_name, categories_json, brand, image_url, images_json, price, compare_at_price, cost, status, stock_unlimited, published_stock, has_variants, synced_at, updated_at"
+      ),
+      fetchAllOrgRows<Record<string, unknown>>(
+        supabase,
+        "jumpseller_variants",
+        orgId,
+        "id, organization_id, store_id, product_id, jumpseller_variant_id, is_default, sku, barcode, option_summary, options_json, price, compare_at_price, cost, published_stock, stock_unlimited, min_stock, track_lots, active, synced_at"
+      ),
+      fetchAllOrgRows<Record<string, unknown>>(
+        supabase,
+        "inventory_balances",
+        orgId,
+        "id, organization_id, variant_id, location_id, physical_qty, reserved_qty, blocked_qty, available_qty, published_qty, last_reconciled_at"
+      ),
       supabase
         .from("inventory_locations")
         .select("id, name, code")
         .eq("organization_id", orgId),
     ]);
 
-  if (productsRes.error) {
-    return NextResponse.json(
-      { error: productsRes.error.message },
-      { status: 400 }
-    );
-  }
+  productsData.sort((a, b) =>
+    String(a.name ?? "").localeCompare(String(b.name ?? ""))
+  );
 
   const locMap = new Map(
     (locationsRes.data ?? []).map((l) => [
@@ -68,7 +62,7 @@ export async function GET(request: Request) {
   );
 
   const balancesByVariant = new Map<string, InventoryBalance[]>();
-  for (const b of balancesRes.data ?? []) {
+  for (const b of balancesData) {
     const vid = String(b.variant_id);
     const loc = locMap.get(String(b.location_id));
     const avail = Number(b.available_qty ?? 0);
@@ -96,7 +90,8 @@ export async function GET(request: Request) {
   }
 
   const variantsByProduct = new Map<string, JumpsellerVariant[]>();
-  for (const v of variantsRes.data ?? []) {
+  for (const v of variantsData) {
+    if (!v.active) continue;
     const vid = String(v.id);
     const pid = String(v.product_id);
     const vBalances = balancesByVariant.get(vid) ?? [];
@@ -148,9 +143,7 @@ export async function GET(request: Request) {
     variantsByProduct.set(pid, arr);
   }
 
-  const enriched: JumpsellerProductWithVariants[] = (
-    productsRes.data ?? []
-  ).map((raw) => {
+  const enriched: JumpsellerProductWithVariants[] = productsData.map((raw) => {
     const p = raw as unknown as JumpsellerProduct;
     const pid = String(p.id);
     const pVariants = variantsByProduct.get(pid) ?? [];

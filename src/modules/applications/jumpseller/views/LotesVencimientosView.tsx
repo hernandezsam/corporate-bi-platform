@@ -76,6 +76,7 @@ export function LotesVencimientosView({
   });
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
+  const [locationFilter, setLocationFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [windowDays, setWindowDays] = useState("0");
   const [actingLotId, setActingLotId] = useState<string | null>(null);
@@ -95,6 +96,7 @@ export function LotesVencimientosView({
     try {
       const params = new URLSearchParams();
       if (search.trim()) params.set("search", search.trim());
+      if (locationFilter !== "ALL") params.set("locationId", locationFilter);
       if (statusFilter !== "ALL") params.set("status", statusFilter);
       if (Number(windowDays) > 0) params.set("windowDays", windowDays);
       if (fefoVariantId && Number(fefoQty) > 0) {
@@ -121,7 +123,16 @@ export function LotesVencimientosView({
     } finally {
       setLoading(false);
     }
-  }, [moduleId, search, statusFilter, windowDays, fefoVariantId, fefoQty, onNotify]);
+  }, [
+    moduleId,
+    search,
+    locationFilter,
+    statusFilter,
+    windowDays,
+    fefoVariantId,
+    fefoQty,
+    onNotify,
+  ]);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -362,6 +373,21 @@ export function LotesVencimientosView({
           />
         </div>
 
+        {bootstrap.locations.length > 1 && (
+          <select
+            value={locationFilter}
+            onChange={(e) => setLocationFilter(e.target.value)}
+            className="h-9 rounded-md border border-slate-200 bg-white px-2.5 text-xs"
+          >
+            <option value="ALL">Todas las ubicaciones</option>
+            {bootstrap.locations.map((loc) => (
+              <option key={loc.id} value={loc.id}>
+                {loc.name}
+              </option>
+            ))}
+          </select>
+        )}
+
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
@@ -402,8 +428,9 @@ export function LotesVencimientosView({
                 No hay lotes registrados con estos filtros
               </p>
               <p>
-                Registra un <strong>Ingreso / Lote</strong> en la sección
-                Inventario para comenzar el control FEFO.
+                Registra un <strong>Ingreso / Lote</strong> en Inventario,
+                ingresa una <strong>Factura</strong> o recepciona una{" "}
+                <strong>Orden de Compra</strong> para activar el control FEFO.
               </p>
             </div>
           ) : (
